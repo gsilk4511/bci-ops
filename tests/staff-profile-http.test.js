@@ -126,6 +126,21 @@ test('staff profile, private fields, and avatar are separated through authentica
   assert.equal((await post('entry.addForEmployee',payload)).result.id,entry.result.id);
   const updated=(await (await req('/api/state',office)).json()).staff;
   assert.equal(updated.time.filter(row=>row.id===entry.result.id).length,1);
+  const periodPath='/api/staff-pay-period?start=2026-11-24&end=2026-11-27';
+  const ownPeriod=await req(periodPath,office);
+  assert.equal(ownPeriod.status,200,await ownPeriod.clone().text());
+  assert.equal(ownPeriod.headers.get('cache-control'),'no-store');
+  const period=await ownPeriod.json();
+  assert.equal(period.totals.work,2);
+  assert.equal(period.entries[0].workorderId,workorderId);
+  const techPeriod=await req(periodPath+'&email='+encodeURIComponent(office),tech);
+  assert.equal(techPeriod.status,200);
+  assert.equal((await techPeriod.json()).totals.work,0);
+  assert.equal((await req(periodPath)).status,401);
+  assert.equal((await req(periodPath,former)).status,403);
+  assert.equal((await req(periodPath,office,'POST')).status,405);
+  assert.equal((await req('/api/staff-pay-period?start=garbage&end=garbage',office)).status,400);
+
   const adminTime=(await (await req('/api/state',admin)).json()).staff;
   assert.equal(adminTime.time.filter(row=>row.id===entry.result.id).length,0);
 

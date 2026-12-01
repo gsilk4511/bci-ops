@@ -8,7 +8,7 @@ const decimal = (value, label, max) => {
   return Math.round(amount * 100) / 100;
 };
 
-function validatedRules(state, input) {
+function validatedRules(state, input, previous={}) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) throw Error('Invalid item rates');
   const items = new Map(state.catalog.map(item => [item.id, item]));
   const rules = Object.create(null);
@@ -22,7 +22,57 @@ function validatedRules(state, input) {
       rule.markup = decimal(values.markup, 'markup', 10000);
     }
     if (values.change != null) rule.change = decimal(values.change, 'change-order price');
+    const synced = ['fixed','change'].filter(field => priorSync(previous[id], field) && rule[field] != null && previous[id][field] === rule[field]);
+    if (synced.length) rule.catalogSynced = synced;
     if (Object.keys(rule).length) rules[id] = rule;
+  }
+  return rules;
+}
+
+// Untagged existing values are intentional by default, even if they happen to
+// equal today's base rates. Only the server marks catalog-synchronized fields.
+const priorSync = (rule, field) => Array.isArray(rule?.catalogSynced) && rule.catalogSynced.includes(field);
+const availableForSync = item => item && item.active !== false && (item.type !== 'material' || item.warehouseArchived !== true);
+const isBasePrice = n => Number.isFinite(n) && n >= 0;
+function catalogSyncedRules(state, profile, reset) {
+  if (!Array.isArray(reset) || reset.some(id => typeof id !== 'string') || reset.length > state.catalog.length ||
+      new Set(reset).size !== reset.length) throw Error('Choose valid overrides to reset.');
+  const chosen = new Set(reset);
+  const active = state.catalog.filter(availableForSync);
+  const known = new Set(active.map(item => item.id));
+  if (reset.some(id => !known.has(id) || !Object.hasOwn(profile.rules, id))) throw Error('A selected override is unavailable.');
+  const rules = Object.assign(Object.create(null), profile.rules);
+  for (const item of active) {
+    if (item.needsPricing || !isBasePrice(item.price) && !isBasePrice(item.changePrice)) continue;
+    const old = Object.hasOwn(profile.rules, item.id) ? profile.rules[item.id] : {};
+    const next = {...old};
+    const resetItem = chosen.has(item.id);
+    if (item.type !== 'material') {
+      // Blank service rules already follow live catalog/category rates. Remove
+      // only explicitly selected overrides rather than pinning a flat catalog rate.
+      if (!resetItem) continue;
+      if (isBasePrice(item.price)) delete next.fixed;
+      if (isBasePrice(item.changePrice)) delete next.change;
+      delete next.catalogSynced;
+      if (Object.keys(next).length) rules[item.id] = next;
+      else delete rules[item.id];
+      continue;
+    }
+    const standardPinned = old.markup != null || old.fixed != null && !priorSync(old, 'fixed');
+    const changePinned = old.change != null && !priorSync(old, 'change') ||
+      old.change == null && standardPinned; // Preserve a manual standard rule's fallback behavior.
+    const synced = new Set(['fixed','change'].filter(field => old[field] != null && priorSync(old, field)));
+    if (isBasePrice(item.price) && (resetItem || !standardPinned)) {
+      delete next.markup;
+      next.fixed = item.price;
+      synced.add('fixed');
+    }
+    if (isBasePrice(item.changePrice) && (resetItem || !changePinned)) {
+      next.change = item.changePrice;
+      synced.add('change');
+    }
+    if (synced.size) next.catalogSynced = [...synced];
+    if (Object.keys(next).length) rules[item.id] = next;
   }
   return rules;
 }
@@ -45,10 +95,24 @@ function applyProposal(state, proposal) {
       const name = typeof proposal.name === 'string' ? proposal.name.trim() : '';
       if (!name || name.length > 100) throw Error('Enter a profile name up to 100 characters');
       if (state.pricingProfiles.some(item => !item.archived && item.id !== profile?.id && item.name.toLowerCase() === name.toLowerCase())) throw Error('A pricing profile already uses this name');
-      const updated = { id: profile?.id || 'new-profile', name, markup: decimal(proposal.markup, 'default markup', 10000), rules: validatedRules(state, proposal.rules) };
+      const updated = { id: profile?.id || 'new-profile', name, markup: decimal(proposal.markup, 'default markup', 10000), rules: validatedRules(state, proposal.rules, profile?.rules) };
       if (profile) Object.assign(profile, updated);
       else state.pricingProfiles.push(updated);
       return updated;
+    }
+    case 'sync-defaults': {
+      if (!profile) throw Error('Pricing profile is unavailable');
+      profile.rules = catalogSyncedRules(state, profile, proposal.reset);
+      return profile;
+    }
+    case 'item-rule': {
+      if (!profile) throw Error('Pricing profile is unavailable');
+      const item = state.catalog.find(row => row.id === proposal.itemId);
+      if (!availableForSync(item)) throw Error('A pricing item is unavailable');
+      const single = validatedRules(state, { [item.id]: proposal.rule }, profile.rules);
+      if (single[item.id]) profile.rules[item.id] = single[item.id];
+      else delete profile.rules[item.id];
+      return profile;
     }
     case 'client-options': {
       const [client]=assignmentTarget(state,'client',proposal.targetId);
@@ -77,7 +141,7 @@ function applyProposal(state, proposal) {
         if(ticket)ticket.status='In progress';
       }
       for(const entry of order.entries){
-        if(entry.sharedTravel||hasTravelRateOverride(entry))continue;
+        if(entry.hoursImport||entry.sharedTravel||hasTravelRateOverride(entry))continue;
         if(entry.changeId||(!Object.hasOwn(entry,'changeId')&&order.changes.some(change=>change.status==='approved'&&change.lines.some(line=>line.catalogId===entry.catalogId))))continue;
         const item=state.catalog.find(item=>item.id===entry.catalogId);
         if(!item)throw Error('A work entry is missing its pricing item');
@@ -146,7 +210,7 @@ export function planPricing(state, proposal) {
     const original=state.workorders.find(item=>item.id===proposal.targetId);
     const before=original.entries.find(item=>item.id===entry.id)?.rate;
     return before===entry.rate?[]:[{order:original.title,entry:entry.name,before,after:entry.rate}];
-  }):draftChanges(state, next);
+  }):['sync-defaults','item-rule'].includes(proposal.kind)?[]:draftChanges(state, next);
   const before = state.pricingProfiles?.find(item => item.id === proposal.id) ?? null;
   const assignment = proposal.kind === 'assign' ? assignmentTarget(state, proposal.scope, proposal.targetId) : null;
   const previousAssignment = assignment ? assignment[0][assignment[1]] ?? null : null;
@@ -162,17 +226,20 @@ export function planPricing(state, proposal) {
     const client = snapshot.customers.find(item => item.id === clientId);
     return orderRate(snapshot, order, item, project, client, item.cost, channel);
   };
-  const rates = !['save','assign'].includes(proposal.kind) ? [] : state.catalog.flatMap(item => {
+  const rates = !['save','assign','sync-defaults','item-rule'].includes(proposal.kind) ? [] : state.catalog.flatMap(item => {
     const oldRate = proposal.kind === 'assign' ? assignmentRates(state, item, 'standard') :
       before ? profileRate(state, before, item, null, 'standard') : item.price;
     const newRate = proposal.kind === 'assign' ? assignmentRates(next, item, 'standard') : profileRate(next, profile, item, null, 'standard');
     const oldChange = proposal.kind === 'assign' ? assignmentRates(state, item, 'change') :
       before ? profileRate(state, before, item, null, 'change') : item.changePrice;
     const newChange = proposal.kind === 'assign' ? assignmentRates(next, item, 'change') : profileRate(next, profile, item, null, 'change');
-    return oldRate === newRate && oldChange === newChange ? [] : [{ name: item.name, oldRate, newRate, oldChange, newChange }];
+    const ruleChanged = ['sync-defaults','item-rule'].includes(proposal.kind) &&
+      JSON.stringify(before?.rules[item.id]) !== JSON.stringify(profile.rules[item.id]);
+    return oldRate === newRate && oldChange === newChange && !ruleChanged ? [] : [{ name: item.name, oldRate, newRate, oldChange, newChange }];
   });
   const fingerprint = createHash('sha256').update(JSON.stringify({
     proposal, before, previousAssignment, rates, changes,
+    rulesAfter: ['sync-defaults','item-rule'].includes(proposal.kind) ? profile.rules : undefined,
     assignments: Object.values(collections).map(collection => state[collection].map(record => [record.id, record.pricingProfileId, record.pricingProfileIds])),
     correction:proposal.kind==='correct'?state.workorders.find(item=>item.id===proposal.targetId):undefined,
     company: state.companyPricingProfileId

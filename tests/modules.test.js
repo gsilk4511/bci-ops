@@ -65,7 +65,9 @@ test('each tab module links and renders with shared live state',async()=>{
  const desktopMarkup=woMarkup.split('<div class="wo-mobile">')[0];
  assert.match(desktopMarkup,/<th>Job<\/th><th>Customer \/ project<\/th><th>State<\/th><th>Entries<\/th><th>Estimated bill<\/th>/);
  assert.doesNotMatch(desktopMarkup,/End of scope/);
- assert.match(mobileMarkup,/<dt>Client<\/dt>[\s\S]+<dt>Release<\/dt>[\s\S]+<dt>Entries<\/dt>[\s\S]+<dt>Created<\/dt>[\s\S]+<div class="wo-mobile-main">/);
+ assert.match(mobileMarkup,/<details class="wo-mobile-disclosure">[\s\S]*<summary class="wo-mobile-summary">/);
+ assert.doesNotMatch(mobileMarkup.split('</summary>')[0],/End of scope|data-wo=/);
+ assert.match(mobileMarkup,/<dt>Client<\/dt>[\s\S]+<dt>Release<\/dt>[\s\S]+<dt>Entries<\/dt>[\s\S]+<dt>Created<\/dt>[\s\S]+<p class="muted wo-mobile-scope">/);
  assert.match(mobileMarkup,/Sample Customer/);
  assert.ok(mobileMarkup.includes('data-wo="'+order.id+'"'));
  assert.match(mobileMarkup,/A &lt;Work Order&gt;/);

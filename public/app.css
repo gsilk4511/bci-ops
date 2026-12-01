@@ -152,15 +152,22 @@ button.danger{background:#a72323;border:2px solid #8a1818;border-radius:8px;colo
 .field-journal-note{margin:3px 0 6px}
 @media(max-width:420px){.field-journal-meta{gap:4px 8px}.field-journal-meta .muted{display:block}}
 
-/* Work Orders on phones: scan metadata first, then read the full-width scope. */
+/* Work Orders on phones: one compact summary line; expand for scope and links. */
 .wo-mobile{display:none}
 @media screen and (max-width:740px){
  .wo-desktop{display:none}
  .wo-mobile{display:block}
  .wo-mobile-list{list-style:none;margin:0;padding:0}
- .wo-mobile-item{min-width:0;padding:13px 0;border-bottom:1px solid #dce3dc}
- .wo-mobile-item:first-child{padding-top:0}
- .wo-mobile-item:last-child{padding-bottom:0;border-bottom:0}
+ .wo-mobile-item{min-width:0;border-bottom:1px solid #dce3dc}
+ .wo-mobile-item:last-child{border-bottom:0}
+ .wo-mobile-summary{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,max-content) max-content;align-items:center;gap:6px;min-width:0;min-height:42px;padding:4px 0;cursor:pointer;list-style:none}
+ .wo-mobile-summary::-webkit-details-marker{display:none}
+ .wo-mobile-label,.wo-mobile-state{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+ .wo-mobile-label{font-size:.88rem;font-weight:750}
+ .wo-mobile-state{font-size:.75rem;max-width:27vw;text-transform:capitalize;text-align:right;opacity:.78}
+ .wo-mobile-disclosure[open]>.wo-mobile-summary .wo-mobile-caret{transform:rotate(180deg)}
+ .wo-mobile-expanded{min-width:0;padding:4px 0 11px}
+ .wo-mobile-expanded .rowlink{min-height:42px;max-width:100%}
  .wo-mobile-meta{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1.1fr) minmax(0,.7fr) minmax(0,1fr);gap:6px 8px;margin:0 0 9px}
  .wo-mobile-meta div{min-width:0}
  .wo-mobile-meta dt{font-size:.72rem;font-weight:700;line-height:1.25;text-transform:uppercase;letter-spacing:.025em}
@@ -169,7 +176,6 @@ button.danger{background:#a72323;border:2px solid #8a1818;border-radius:8px;colo
  .wo-mobile-meta time{white-space:nowrap}
  .wo-release-yes{color:#23633d;font-weight:750}
  .wo-release-no{color:#8b4e0c;font-weight:750}
- .wo-mobile-main .rowlink{min-height:32px;max-width:100%;overflow-wrap:anywhere}
  .wo-mobile-scope{margin:1px 0 0;line-height:1.45;white-space:pre-wrap;overflow-wrap:anywhere}
  [data-theme=dark] .wo-mobile-item{border-color:#3e4942}
  [data-theme=dark] .wo-release-yes{color:#97d6a9}
@@ -829,3 +835,6 @@ button.fleet-mini:hover{border-color:var(--fleet-text);box-shadow:0 4px 16px #00
  #bciPrintDocument .payroll-entry-table th,#bciPrintDocument .payroll-entry-table td { padding-block:.65px;line-height:1.06 }
  #bciPrintDocument .payroll-entry-table thead .payroll-support-heading { padding-block:1.5px 3px }
 }
+
+/* Log Materials: visible compact filters and an independent row price action. */
+.bci-material-facets{border:0;padding:0;min-width:0}.bci-material-facets legend{font-weight:700;margin-bottom:.35rem}.bci-material-facets .bci-part-filters{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.4rem .65rem}.bci-material-facets .bci-part-filters .field:last-child{grid-column:1/-1}.bci-material-row-with-price{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:.3rem;align-items:center}.bci-material-price{min-height:44px;padding:.25rem .35rem;white-space:nowrap}.bci-material-picker:has(.bci-material-row-with-price) .bci-material-grid-head{padding-right:5rem}@media(max-width:640px){.bci-material-facets .bci-part-filters{grid-template-columns:repeat(2,minmax(0,1fr))}.bci-material-price{white-space:normal;max-width:3.25rem}}

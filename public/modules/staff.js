@@ -6,6 +6,7 @@ import {contributionYear,openCompensationProfile,rateLabel} from './staff-contri
 import {businessManagerPanel} from './business-manager.js';
 import {profileWeatherCard} from './profile-weather.js';
 import {marketFeedCard} from './spend-clock.js';
+import {staffPayPeriodPanel} from './staff-pay-period.js';
 import {staffWorkspaceTheme} from './staff-workspace-theme.js';
 
 let firstDay='',lastDay='';
@@ -130,7 +131,7 @@ export function staffPage() {
  }
  const profile=staff.profile;
  const entries=ordered(staff.time.filter(inRange));
- const leave=ordered(staff.leave.filter(inRange));
+ const leave=ordered(staff.leave);
  const admin=Array.isArray(staff.staffProfiles);
  const rateYear=contributionYear(staff);
  const totals=Object.fromEntries(Object.keys(categories).map(type=>[type,[...entries,...leave.filter(row=>row.status==='Approved')].filter(e=>e.type===type).reduce((sum,e)=>sum+e.quantity,0)]));
@@ -149,12 +150,13 @@ export function staffPage() {
    ${table(['Project','Work orders','Logged hours'],(staff.projects||[]).map(row=>`<tr><td>${row.id&&can('projects.view')?`<button type="button" class="rowlink" data-staff-action="project" data-staff-id="${esc(row.id)}">${esc(row.name)}</button>`:esc(row.name)}</td><td>${number(row.workorders)}</td><td>${number(row.hours)}</td></tr>`))}
    </section>`
   +`<div id="staffLiveMetrics" data-practice="${practiceMode?'true':'false'}">${staffLiveContent(staff)}</div>`
-  +`   <section class="panel"><h2>My time by date</h2><form id="myTimeFilter" class="filters">
+  +staffPayPeriodPanel()
+  +`   <details class="panel"><summary>All time by date, including project-only time</summary><form id="myTimeFilter" class="filters">
     ${f('start','Week or pay period start',{type:'date',value:firstDay})}
     ${f('end','Week or pay period end',{type:'date',value:lastDay})}
     <button class="secondary">Filter</button></form>
     <p>${Object.entries(totals).map(([type,hours])=>esc(categories[type])+' '+number(hours)+' h').join(' · ')}</p>
-    ${table(['Date','Category','Hours','Work order','Project','Notes','Status'],entries.map(row=>`<tr><td>${esc(row.date)}</td><td>${esc(categories[row.type])}</td><td>${number(row.quantity)}</td><td>${timeLink(row)}</td><td>${esc(row.project||'')}</td><td>${esc(row.note)}</td><td>${esc(row.status)}</td></tr>`))}</section>
+    ${table(['Date','Category','Hours','Work order','Project','Notes','Status'],entries.map(row=>`<tr><td>${esc(row.date)}</td><td>${esc(categories[row.type])}</td><td>${number(row.quantity)}</td><td>${timeLink(row)}</td><td>${esc(row.project||'')}</td><td>${esc(row.note)}</td><td>${esc(row.status)}</td></tr>`))}</details>
    <section class="panel"><h2>Time off</h2>${table(['Date','Category','Hours','Status'],leave.map(row=>`<tr><td>${esc(row.date)}</td><td>${esc(categories[row.type])}</td><td>${number(row.quantity)}</td><td>${esc(row.status)}</td></tr>`))}</section>`
   +`<section class="panel"><h2>Team directory</h2><p>Expand a coworker’s card, then select their photo to open their profile.</p>
    ${staff.directory?.length?`<div class="bci-staff-directory">${staff.directory.map(peer=>directoryProfile(peer,!practiceMode&&openDirectoryCards.has(peer.id))).join('')}</div>`:'<p>No other team profiles are available.</p>'}</section>`

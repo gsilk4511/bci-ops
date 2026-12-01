@@ -1,3 +1,4 @@
+import {workOrderLabel} from './work-order-label.js';
 // Reporting only; the server supplies the already scoped, classified order totals.
 import {can,card,data,esc,fmt,head,moneyCustomer,moneyStatus,project,roundMoney,status,table} from '../app.js';
 
@@ -7,8 +8,10 @@ const accrual=(scope,order)=>order.stateKey==='unbilled'?
  order.stateKey==='paid'?{...scope,paid:roundMoney(scope.paid+order.total)}:
  {...scope,outstanding:roundMoney(scope.outstanding+order.openBalance)};
 const total=(rows,key)=>rows.reduce((sum,row)=>roundMoney(sum+row[key]),0);
-const orderLink=order=>can('workorders.view')?
- `<button type="button" class="rowlink" data-wo="${esc(order.id)}">${esc(order.title)}</button>`:esc(order.title);
+const orderLink=order=>{
+ const job=can('workorders.view')?data.workorders?.find(w=>w.id===order.id):null;
+ return job?`<button type="button" class="rowlink" data-wo="${esc(order.id)}">${esc(workOrderLabel(job,project(job.projectId)))}</button>`:esc(order.title);
+};
 const orderDetail=rows=>table(['Work order','Billing status','Time','Materials','Travel','Total','Direct cost','Gross profit'],
  rows.map(row=>`<tr><td>${orderLink(row)}${row.stateKey==='unbilled'&&row.workStatus?`<div class="muted tiny">${esc(row.workStatus.replaceAll('-',' '))}</div>`:''}</td>
  <td>${status(row.stateKey==='outstanding'?'invoiced':row.stateKey)}</td><td>${fmt(row.time)}</td><td>${fmt(row.materials)}</td><td>${fmt(row.travel)}</td>

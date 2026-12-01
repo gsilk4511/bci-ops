@@ -1,12 +1,13 @@
+import {workOrderLabel} from './work-order-label.js';
 import {entryCharge} from './work-entry-charge.js';
-import {me,today,can,card,catalog,data,esc,fmt,head,labelFor,modal,f,projectLabel,render,send,show,status,view} from '../app.js';
+import {me,today,can,card,catalog,data,esc,fmt,head,labelFor,modal,f,project,projectLabel,render,send,show,status,view} from '../app.js';
 import {allowedCards,defaultLayout,addLayoutCard,orderLayout,visualOrder,GRID_COLUMNS} from './dashboard-layout.js';
 
 let editing=null,drag=null,saving=false;
 const navButton=(label,id)=>`<button type="button" class="secondary small" data-nav="${id}">${label}</button>`;
 const privateLayout=()=>Array.isArray(data.dashboardLayout)?data.dashboardLayout:defaultLayout(me.permissions||[]);
 const rowAction=(name,label,id='')=>`<button type="button" class="secondary small" data-dash-action="${name}" data-dash-id="${esc(id)}">${label}</button>`;
-const orderLink=order=>`<button type="button" class="rowlink" data-wo="${esc(order.id)}">${esc(order.title)}</button>`;
+const orderLink=order=>`<button type="button" class="rowlink" data-wo="${esc(order.id)}">${esc(workOrderLabel(order,project(order.projectId)))}</button>`;
 const projectLink=project=>`<button type="button" class="rowlink" data-project="${esc(project.id)}">${esc(projectLabel(project))}</button>`;
 const tickets=()=>data.ticketOverview?.tickets||[];
 const compact=(rows,renderRow,blank='No work waiting.')=>rows.length?

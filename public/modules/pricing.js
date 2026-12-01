@@ -47,6 +47,7 @@ export function catalogPage() {
     table(['Profile', 'Parts markup', 'Item rules', ''], profiles.map(profile => `<tr><td>${esc(profile.name)}</td><td>${profile.markup}%</td>
       <td>${Object.keys(profile.rules).length}</td><td>${profileAccess() ? `
       <button class="secondary small" data-price-profile="${esc(profile.id)}">Edit</button>
+      ${bulkAccess()?`<button type="button" class="secondary small" data-price-sync="${esc(profile.id)}">Update from Defaults</button>`:''}
       <button class="secondary small" data-price-copy="${esc(profile.id)}">Duplicate</button>` : ''}${archiveAccess()?`
       <button class="secondary small" data-price-archive="${esc(profile.id)}">Archive</button>`:''}</td></tr>`)) +
     '</section><details class="panel" data-billing-grid><summary>Billing clients ('+overview.clients.length+')</summary>' +
@@ -109,7 +110,7 @@ function pricingDialog(title, fields, proposal, intro = '') {
       if (!response.ok) throw Error(body.error || 'Pricing preview failed');
       if (input !== JSON.stringify(proposal(form))) return;
       const { rates, changes, changedEntries, fingerprint } = body.result;
-      result.innerHTML = '<p>' + rates.length + ' item rates changed · ' + changedEntries + ' existing work entries affected</p>' +
+      result.innerHTML = '<p>' + rates.length + (current.kind==='sync-defaults'?' catalog rule updates':' item rates changed') + ' · ' + changedEntries + ' existing work entries affected</p>' +
         (rates.length ? table(['Item', 'Standard before', 'Standard after', 'Change before', 'Change after'], rates.map(row =>
           `<tr><td>${esc(row.name)}</td><td>${rateLabel(row.oldRate)}</td><td>${rateLabel(row.newRate)}</td><td>${rateLabel(row.oldChange)}</td><td>${rateLabel(row.newChange)}</td></tr>`)) : '') +
         (changes.length ? table(['Work order', 'Item', 'Before', 'After'], changes.map(row =>
@@ -142,7 +143,8 @@ function profileEditor(profile, duplicate) {
     return tableRow(`<tr data-price-row="${index}">
       ${bulkAccess() ? `<td><input type="checkbox" aria-label="Select ${esc(item.name)}" data-bulk-select></td>` : ''}
       <td>${esc(item.name)}<div class="tiny muted">${esc([item.type, item.unit, item.sku, item.manufacturer].filter(Boolean).join(' · '))}</div>
-      ${item.type === 'material' && !receipt?.received ? '<div class="warn tiny">No purchase receipt</div>' : ''}</td>
+      ${item.type === 'material' && !receipt?.received && rule.fixed == null ? '<div class="warn tiny">No purchase receipt</div>' : ''}
+      ${Array.isArray(rule.catalogSynced) && rule.catalogSynced.length ? '<div class="tiny muted">Catalog defaults: '+esc(rule.catalogSynced.map(field=>field==='fixed'?'standard':'change order').join(', '))+'</div>' : ''}</td>
       ${can('finance.view') ? '<td>' + rateLabel(receipt?.cost) + (receipt?.date ? '<br>' + esc(receipt.date) : '') + '</td>' : ''}
       <td>${input('fixed' + index, 'Fixed rate for ' + item.name, rule.fixed)}</td>
       ${item.type === 'material' ? '<td>'+input('markup' + index, 'Markup for ' + item.name, rule.markup)+'</td>' : ''}
@@ -230,6 +232,91 @@ function profileEditor(profile, duplicate) {
   };
 }
 
+function syncDefaultsDialog(profile) {
+  const pinned = activeItems().filter(item => {
+    const rule = profile.rules[item.id] || {};
+    return !item.needsPricing && (rule.markup != null ||
+      ['fixed','change'].some(key => rule[key] != null && !rule.catalogSynced?.includes(key)));
+  }).sort((a,b)=>a.name.localeCompare(b.name));
+  pricingDialog('Update from Defaults',
+    (pinned.length ? '<details><summary>Choose intentional overrides to reset ('+pinned.length+')</summary>'+
+      '<p>Leave all unchecked to keep your custom prices and markups.</p>'+
+      pinned.map(item=>`<label class="signature-terms"><input type="checkbox" name="resetPrice" value="${esc(item.id)}"> ${esc(item.name)}${item.sku?' · '+esc(item.sku):''}</label>`).join('')+'</details>' :
+      '<p>This profile has no eligible item overrides to reset.</p>'),
+    form => ({kind:'sync-defaults',id:profile.id,reset:new FormData(form).getAll('resetPrice')}),
+    '<p><strong>'+esc(profile.name)+'</strong></p><p>Copy current catalog defaults to parts without custom item rates, and refresh rates previously copied this way. This replaces the receipt-based rate for those items. Services without overrides already use their catalog or project-category rates. Missing catalog prices stay as they are. Logged entries and invoices will not change.</p>');
+}
+
+async function targetedPreview(proposal) {
+  const response = await fetch('/api/action', {method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({action:'pricing.profile.preview',data:{proposal}})});
+  const body = await response.json();
+  if (!response.ok || !body.ok) throw Error(body.error || 'Pricing preview failed.');
+  return body.result;
+}
+export function openPricingProfileItem(profileId, itemId, {onReturn} = {}) {
+  const profile = activeProfiles().find(row => row.id === profileId);
+  const item = activeItems().find(row => row.id === itemId && row.active !== false);
+  if (!profileAccess() || !profile || !item) throw Error('You do not have access to edit this profile item.');
+  const rule = profile.rules[item.id] || {};
+  const field = (key, title) => `<label>${title}<input type="number" name="${key}" min="0" step="0.01" value="${esc(rule[key] ?? '')}"></label>`;
+  const dialog = document.createElement('dialog');
+  dialog.className = 'panel';
+  dialog.setAttribute('aria-labelledby','item-price-dialog-title');
+  dialog.innerHTML = `<h2 id="item-price-dialog-title">Edit item price</h2><p><strong>${esc(item.name)}</strong> · ${esc(profile.name)}</p>
+    <p>Only this item in this profile will change. Existing work entries and invoices are unchanged.</p>
+    <form><div class="filters">${field('fixed','Fixed price')}${item.type==='material'?field('markup','Parts markup %'):''}${field('change','Change-order rate')}</div>
+    <div class="notice" aria-live="polite" hidden></div>
+    <div class="actions"><button type="button" class="secondary" data-item-cancel>Back to materials</button>
+    <button type="button" class="secondary" data-item-preview>Preview change</button>
+    <button type="submit" class="primary" disabled>Save price</button></div></form>`;
+  const form = dialog.querySelector('form');
+  const preview = form.querySelector('[data-item-preview]');
+  const save = form.querySelector('button[type=submit]');
+  const feedback = form.querySelector('.notice');
+  let checked, saved=false, busy=false;
+  const payload = () => ({kind:'item-rule',id:profile.id,itemId:item.id,
+    rule:Object.fromEntries([...new FormData(form)].filter(([,value])=>value!==''))});
+  const message = text => {feedback.hidden=false;feedback.textContent=text;};
+  const setBusy = value => {
+    busy=value;preview.disabled=value;save.disabled=value||!checked;
+    form.querySelector('[data-item-cancel]').disabled=value;
+  };
+  form.querySelector('[data-item-cancel]').onclick=()=>dialog.close();
+  dialog.addEventListener('cancel',event=>{if(busy)event.preventDefault();});
+  form.addEventListener('input',()=>{checked=undefined;save.disabled=true;feedback.hidden=true;});
+  preview.onclick = async () => {
+    if (busy || !form.reportValidity()) return;
+    const proposal = payload(), key = JSON.stringify(proposal);
+    checked=undefined;
+    setBusy(true);
+    try {
+      const result = await targetedPreview(proposal);
+      if (key !== JSON.stringify(payload())) return;
+      const row=result.rates[0];
+      message(row ? 'Standard: '+rateLabel(row.oldRate)+' → '+rateLabel(row.newRate)+
+        ' · Change order: '+rateLabel(row.oldChange)+' → '+rateLabel(row.newChange) : 'No price changes.');
+      if(row)checked={key,fingerprint:result.fingerprint};
+    } catch(error){message(error.message);}
+    finally{setBusy(false);}
+  };
+  form.addEventListener('submit',async event=>{
+    event.preventDefault();
+    const proposal=payload();
+    if (busy || !checked || checked.key!==JSON.stringify(proposal)) return;
+    setBusy(true);
+    try{
+      await send('pricing.profile.save',{proposal,fingerprint:checked.fingerprint});
+      saved=true;
+      dialog.close();
+    }catch(error){checked=undefined;message(error.message);}
+    finally{setBusy(false);}
+  });
+  dialog.addEventListener('close',()=>{dialog.remove();onReturn?.({saved});},{once:true});
+  document.body.append(dialog);
+  dialog.showModal();
+}
+
 function assignmentDialog(scope, id) {
   const overview = data.pricingOverview;
   if(scope==='client-options'){
@@ -253,13 +340,14 @@ function assignmentDialog(scope, id) {
 }
 
 document.addEventListener('click', event => {
-  const button = event.target.closest('[data-price-profile],[data-price-copy],[data-price-archive],[data-assign-price]');
+  const button = event.target.closest('[data-price-profile],[data-price-copy],[data-price-sync],[data-price-archive],[data-assign-price]');
   if (!button) return;
-  const { priceProfile, priceCopy, priceArchive, assignPrice, target } = button.dataset;
+  const { priceProfile, priceCopy, priceSync, priceArchive, assignPrice, target } = button.dataset;
   if (assignPrice) return (assignPrice==='correct'?can('pricing.workorder.correct'):assignAccess()) && assignmentDialog(assignPrice, target);
   if (priceArchive?!archiveAccess():!profileAccess()) return;
-  const id = priceProfile || priceCopy || priceArchive;
+  const id = priceProfile || priceCopy || priceArchive || priceSync;
   const profile = activeProfiles().find(item => item.id === id);
+  if (priceSync) return profile && bulkAccess() && syncDefaultsDialog(profile);
   if (priceArchive && profile) return pricingDialog('Archive pricing profile', '', () => ({ kind: 'archive', id }), '<p>' + esc(profile.name) + '</p>');
   if (priceProfile === '' || profile) profileEditor(profile, Boolean(priceCopy));
 });

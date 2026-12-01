@@ -1,3 +1,4 @@
+import {projectAbbreviationHint} from './work-order-label.js';
 import {estimateWorkspace,startEstimate} from './estimate-workspace.js';
 import {partCategory,partMeta,partSearch,photoThumbnail} from './catalog-photos.js';
 import {normalizeEstimateScopes,scopeLines} from './estimate-scope-math.js';
@@ -78,7 +79,7 @@ function edit(estimate,{revisionOf}={}){
   '<h3>1. Client and project</h3><div class="estimate-header">'+f('clientId','Billing client',{required:true,select:options,value:appliedClient})+
   (can('customer.create')&&!revisionOf?`<details><summary>+ New billing client</summary>${f('newClientName','Client name')}${f('newClientEmail','Billing email',{type:'email'})}${f('newClientPhone','Phone')}${f('newClientAddress','Billing address')}<button type="button" class="secondary" data-new-est-client>Create and link client</button></details>`:'')+
   f('projectId','Project',{select:[['','Select project']]})+
-  (can('project.create')&&!revisionOf?`<details><summary>+ New project</summary>${f('newProjectName','Project name')}${f('newProjectSite','Jobsite')}<button type="button" class="secondary" data-new-est-project>Create and link project</button></details>`:'')+
+  (can('project.create')&&!revisionOf?`<details><summary>+ New project</summary>${f('newProjectName','Project name')}${f('newProjectAbbreviation','Project abbreviation',{hint:projectAbbreviationHint})}${f('newProjectSite','Jobsite')}<button type="button" class="secondary" data-new-est-project>Create and link project</button></details>`:'')+
   f('pricingProfileId','Pricing profile',{select:[['','Client default']]})+
   '<p id="estimateBilling" class="muted"></p>'+f('title','Estimate title',{required:true,value:origin?.title})+
   f('site','Jobsite',{value:origin?.site})+f('contactId','Job contact',{select:contactOptions(customer(appliedClient)),value:origin?.contactId})+
@@ -137,7 +138,7 @@ function edit(estimate,{revisionOf}={}){
  };
  const makeProject=form.querySelector('[data-new-est-project]');
  if(makeProject)makeProject.onclick=async()=>{
-  try{makeProject.disabled=true;const obj=await send('project.create',{customerId:form.elements.clientId.value,name:form.elements.newProjectName.value,site:form.elements.newProjectSite.value});
+  try{makeProject.disabled=true;const obj=await send('project.create',{customerId:form.elements.clientId.value,name:form.elements.newProjectName.value,abbreviation:form.elements.newProjectAbbreviation.value,site:form.elements.newProjectSite.value});
    projectsFor(form.elements.clientId.value,obj.id);applyProject(obj.id);makeProject.closest('details').open=false;}
   catch(error){show(error.message,true);}finally{makeProject.disabled=false;}
  };
@@ -325,7 +326,7 @@ document.addEventListener('click',event=>{
   f('acceptedBy','Client approver',{required:true})+f('evidence','Approval reference or email date',{required:true,textarea:true}),
   fields=>send('estimate.accept',{...fields,id:estimate.id,revision:estimate.revision}));
  if(action==='convert'&&can('estimate.convert'))return modal('Create project from estimate',
-  f('title','Project name',{required:true,value:estimate.title})+f('site','Jobsite',{value:estimate.site})+
+  f('title','Project name',{required:true,value:estimate.title})+f('abbreviation','Project abbreviation',{required:true,hint:projectAbbreviationHint})+f('site','Jobsite',{value:estimate.site})+
   f('contactId','Job contact',{select:contactOptions(customer(estimate.clientId)),value:estimate.contactId})+
   f('po','Client PO (optional)',{value:estimate.po}),async fields=>{
    const project=await send('estimate.convert',{...fields,id:estimate.id});

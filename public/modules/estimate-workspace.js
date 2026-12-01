@@ -1,3 +1,4 @@
+import {projectAbbreviationHint} from './work-order-label.js';
 import {data,can,me,esc,fmt,head,render,send,show,billingName,customer,modal,f,printDocument,initSignature} from '../app.js';
 import {trades,methods,presets,questions,siteQuestions,taskNames,newDraft,newScope,getAnswer,takeoffGroups} from './estimator-engine.js';
 
@@ -397,7 +398,7 @@ document.addEventListener('click',async e=>{
   if(a==='new-client'||a==='new-project'||a==='new-contact'){
    const kind=a.split('-')[1],clientId=draft.clientId;
    const fields=kind==='client'?f('name','Billing name',{required:true})+f('email','Billing email',{required:true,type:'email'})+f('phone','Billing phone',{required:true})+f('address','Billing address',{required:true}):
-    kind==='project'?f('name','Project name',{required:true})+f('site','Jobsite'):
+    kind==='project'?f('name','Project name',{required:true})+f('abbreviation','Project abbreviation',{required:true,hint:projectAbbreviationHint})+f('site','Jobsite'):
     f('name','Contact name',{required:true})+f('email','Email',{type:'email'})+f('phone','Phone',{required:true});
    return modal('New '+kind,fields,async p=>{
     const obj=await send({client:'customer.create',project:'project.create',contact:'contact.create'}[kind],{...p,customerId:clientId});

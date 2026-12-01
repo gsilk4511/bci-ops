@@ -1,3 +1,10 @@
+# 0.10.23 — Faster work orders, pricing, payroll preview and work-hours import
+
+- Full-page logo refresh, collapsed phone work-order rows, and project abbreviation labels like `26-042 : BETA : WO1`.
+- Filter-first material picker with focused pricing editor. Profile Update from Defaults previews catalog changes without rewriting logged or invoiced amounts.
+- Employee pay-period payroll preview and work history alongside the existing five-week summary.
+- Internal work orders can import dated labor by employee and activity. Estimated and locked-period time remains outside payroll; no changes to approved runs. See docs/RELEASE-01023.md.
+
 # 0.10.22 — Compact payroll printout
 
 Accountant totals first. Optional supporting rows use a compact Letter layout with short work-order labels and no journal narrative. No changes to payroll calculations or approved records.

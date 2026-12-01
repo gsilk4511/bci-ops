@@ -25,6 +25,7 @@ test('My Time shows the five-week grid and refreshes the current session without
   './business-manager.js':{businessManagerPanel:()=>''},
   './profile-weather.js':{profileWeatherCard:()=>'<aside>Weather · Barre</aside>'},
   './spend-clock.js':{marketFeedCard:()=>'<aside>Market Signals</aside>'},
+  './staff-pay-period.js':{staffPayPeriodPanel:()=>'<h2>My pay period</h2>'},
   './staff-workspace-theme.js':{staffWorkspaceTheme:(_style,content)=>content}
  };
  const screen=new vm.SourceTextModule(readFileSync(new URL('../public/modules/staff.js',import.meta.url),'utf8'),{context});
@@ -36,6 +37,7 @@ test('My Time shows the five-week grid and refreshes the current session without
  const html=screen.namespace.staffPage();
  assert.match(html,/Weather · Barre<\/aside><aside>Market Signals/);
  assert.match(html,/My last five weeks/);
+ assert.match(html,/My pay period/);
  assert.match(html,/Regular\|Overtime\|PTO\|Sick\|Holiday/);
  assert.match(html,/Weeks start Monday/);
  assert.match(html,/bonus:16800/);

@@ -1,3 +1,4 @@
+import {workOrderLabel} from '../public/modules/work-order-label.js';
 import {randomUUID} from 'node:crypto';
 import {validDate,timeMinutes} from './payroll.js';
 import {staffName,staffKey} from './staff.js';
@@ -136,8 +137,7 @@ export function calendarView(state,scoped,actor,fleet){
   const parent=projectMap.get(order.projectId);
   const record=orderMap.get(order.id)||{};
   const plan=can(actor,'projects.view')?projectDates.get(order.projectId):undefined;
-  return {id:order.id,projectId:can(actor,'projects.view')?order.projectId:'',title:order.workorderNumber&&parent?.number?
-    `${parent.number} · Work Order ${order.workorderNumber}`:order.title,site:parent?.site||'',
+  return {id:order.id,projectId:can(actor,'projects.view')?order.projectId:'',title:workOrderLabel(order,parent),site:parent?.site||'',
     crew:names(record.crew),due:record.due||null,revision:record.revision||0,updatedAt:record.updatedAt||null,
     visits:(record.visits||[]).map(v=>({...v,outsidePlan:Boolean(plan?.start&&v.date<plan.start||plan?.due&&v.date>plan.due)}))};
  });

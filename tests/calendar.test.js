@@ -32,7 +32,7 @@ test('project dates book no crew, non-consecutive work order days and out-of-pla
  plan(state);assert.deepEqual(view(state).orders[0].visits,[]);
  put(state);
  const persisted=JSON.parse(JSON.stringify(state)),snap=view(persisted),order=snap.orders[0];
- assert.equal(order.title,'26-041 · Work Order 1');
+ assert.equal(order.title,'26-041 : WO1');
  assert.equal(order.due,'2026-12-08');
  assert.deepEqual(order.visits.map(row=>[row.date,row.outsidePlan]),[[date,true],[thursday,false]]);
  assert.equal(snap.projects[0].start,'2026-12-02');

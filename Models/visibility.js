@@ -1,3 +1,4 @@
+import {internalOrder} from './project-workflow.js';
 import {stockProjection} from './stock-demand.js';
 import { clientPricingChoices, assignedPricing } from './pricing.js';
 import { profileAccess } from './permissions.js';
@@ -57,6 +58,7 @@ export function visibleState(current,role,permissions) {
  };
  for (const project of state.projects) project.effectivePricing = label(null, current.projects.find(item => item.id === project.id), current.customers.find(client => client.id === project.customerId));
  for (const order of state.workorders) {
+  if(internalOrder(current,order))order.internalTask=true;
   const project = current.projects.find(item => item.id === order.projectId);
   order.effectivePricing = label(order, project, current.customers.find(client => client.id === project?.customerId));
  }
@@ -64,6 +66,18 @@ export function visibleState(current,role,permissions) {
  if(has('workorder.create'))for(const project of state.projects){
   const client=current.customers.find(item=>item.id===project.customerId);
   project.pricingChoices=clientPricingChoices(current,client).map(({id,name})=>({id,name}));
+ }
+ // Field staff need a price-availability signal, not the private rule or receipt
+ // price. Only report profiles already resolved on work orders they can see.
+ delete state.materialPriceAvailability;
+ if(has('workorders.view')&&has('entry.add')){
+  const profileIds=new Set(state.workorders.map(order=>order.effectivePricing.id).filter(Boolean));
+  if(profileIds.size){
+   const receipts=new Set((current.purchases||[]).filter(row=>Number.isFinite(row.unitCost)).map(row=>row.catalogId));
+   const materials=state.catalog.filter(item=>item.type==='material'&&item.warehouseArchived!==true&&!receipts.has(item.id));
+   state.materialPriceAvailability=Object.fromEntries((current.pricingProfiles||[]).filter(p=>profileIds.has(p.id)).map(p=>
+    [p.id,materials.filter(item=>p.rules?.[item.id]?.fixed==null).map(item=>item.id)]));
+  }
  }
  if(has('inventory.view'))state.inventory=stockProjection(current);
  if(!has('inventory.view')){state.inventory=[];state.movements=[];}

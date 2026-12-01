@@ -1,3 +1,4 @@
+import {projectAbbreviation} from '../public/modules/work-order-label.js';
 import {DEFAULT_TRIP_CHARGE,entryCharge} from '../public/modules/work-entry-charge.js';
 import {calendarAction} from './calendar.js';
 import {saveDashboardLayout} from './dashboard-layouts.js';
@@ -5,6 +6,7 @@ import {attributedEmail} from './time-attribution.js';
 import {completeAssignedCleanup,vehiclesAction} from './vehicles.js';
 import {checkWorkReceipt,saveWorkReceipt,stockMovement,editWorkEntry,mayEditWorkEntry,logEntryChange} from './work-entry.js';
 import {staffName} from './staff.js';
+import {applyWorkHours} from './work-hours-import.js';
 import {businessManagerAction} from './business-manager.js';
 import {staffAction} from './staff.js';
 import {projectWorkflow,internalOrder,internalProject,verifyFinalBilling,applyDepositCredit} from './project-workflow.js';
@@ -363,8 +365,9 @@ export function applyAction(state, action, data={}, actor={email:'system'}) {
     }
     case 'project.create': {
       const customer = find(state.customers,data.customerId,'Billing client');
+      const abbreviation=projectAbbreviation(data.abbreviation);
       const contactId=projectContact(state,customer,data,action);
-      const project = {id:id('project'), customerId:customer.id, contactId, name:text(data.name,'Project name'), site:text(data.site||'Site not specified','Site',250), po:String(data.po||'').slice(0,80), createdAt:now(),createdBy:actor.email};
+      const project = {id:id('project'), customerId:customer.id, contactId, abbreviation, name:text(data.name,'Project name'), site:text(data.site||'Site not specified','Site',250), po:String(data.po||'').slice(0,80), createdAt:now(),createdBy:actor.email};
       const largest=state.projects.reduce((max,p)=>/^\d{2}-\d{3,}$/.test(p.number||'')?Math.max(max,Number(p.number.split('-')[1])):max,283);
       state.meta??={};
       const sequence=Math.max(largest,state.meta.projectSequence||0)+1;
@@ -471,6 +474,7 @@ export function applyAction(state, action, data={}, actor={email:'system'}) {
     case 'entry.materialDraft': {
       result=updateMaterialDraft(state,data,actor);break;
     }
+    case 'entry.importHoursApply': return applyWorkHours(state,data,actor);
     case 'entry.addForEmployee': {
       if(actor.role!=='admin'||!['workorders.view','entry.add','staff.manage'].every(key=>actor.permissions?.includes(key)))throw Error('Employer work-order entry access required');
       const email=employeeKey(data.employeeEmail);
@@ -659,6 +663,13 @@ export function applyAction(state, action, data={}, actor={email:'system'}) {
     }
     case 'catalog.update': {
       const item=scopedCatalog(state,data.catalogId);
+      if(data.futureOnly===true){
+        if(item.type!=='material'||item.warehouseArchived===true||Object.keys(data).some(field=>!['catalogId','price','changePrice','futureOnly'].includes(field)))throw Error('Choose an active material and its default prices.');
+        const price=pricingNumber(data.price,'base rate'),changePrice=pricingNumber(data.changePrice,'change-order rate');
+        if(price<=0||item.needsPricing&&!item.warehouseImportV2&&changePrice<=0)throw Error('Enter positive prices for this material.');
+        Object.assign(item,{price,changePrice,needsPricing:false});
+        event(state,action,item.id,item.name);result=item;break;
+      }
       if(data.inventoryEdit===true){
         if(item.type!=='material')throw Error('Inventory can only edit material items');
         const patch=updatedPartInfo(state,item,data);

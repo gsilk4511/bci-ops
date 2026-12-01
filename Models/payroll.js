@@ -14,10 +14,10 @@ export function timeMinutes(value){
   return hour*60+minute;
 }
 export function payrollEntries(state){
-  return state.workorders.flatMap(w=>w.entries.filter(e=>['labor','travel'].includes(e.type)).map(e=>({
+  return state.workorders.flatMap(w=>w.entries.filter(e=>!e.payrollExcluded&&['labor','travel'].includes(e.type)).map(e=>({
     id:e.id,tech:attributedName(e),employeeEmail:attributedEmail(e)||undefined,date:e.date,type:e.type,startTime:e.startTime,endTime:e.endTime,quantity:e.quantity,unit:e.unit,
     description:e.description,job:w.title,projectNumber:state.projects.find(p=>p.id===w.projectId)?.number||''
-  }))).concat((state.payrollOther||[]).map(e=>({...e,employeeAttribution:undefined,tech:attributedName(e),employeeEmail:attributedEmail(e)||undefined})));
+  }))).concat((state.payrollOther||[]).filter(e=>!e.payrollExcluded).map(e=>({...e,employeeAttribution:undefined,tech:attributedName(e),employeeEmail:attributedEmail(e)||undefined})));
 }
 export function checkTimeEntry(state,entry,excludeId){
   if((state.payrollRuns||[]).some(run=>entry.date>=run.start&&entry.date<=run.end))throw Error('This pay period has already been approved. Ask payroll to handle the correction.');

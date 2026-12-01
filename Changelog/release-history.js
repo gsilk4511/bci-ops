@@ -3,6 +3,7 @@
 const section = (title, ...items) => ({title, items});
 const release = (version, title, summary, ...sections) => ({version, title, summary, sections});
 const releaseDates={
+ '0.10.23':'2026-12-01',
  '0.10.22':'2026-11-30','0.10.21':'2026-11-30','0.10.20':'2026-11-28','0.10.19':'2026-11-28','0.10.18':'2026-11-28','0.10.17':'2026-11-28','0.10.16':'2026-11-28','0.10.15':'2026-11-27','0.10.14':'2026-11-27',
  '0.10.13':'2026-11-27','0.10.12':'2026-11-26','0.10.11':'2026-11-26','0.10.10':'2026-11-26',
  '0.10.9':'2026-11-26','0.10.8':'2026-11-26','0.10.7':'2026-11-26','0.10.6':'2026-11-26',
@@ -82,6 +83,7 @@ Object.assign(releaseDates, {
 });
 // Owner time modeled from the release timeline; no previously reported total used.
 const developmentMinutes={
+ "0.10.23": 0,
  "0.10.22": 0,
  "0.10.21": 0,
  "0.10.20": 0,
@@ -175,6 +177,12 @@ const developmentMinutes={
  "Pilot": 185
 };
 export const releases = [
+ release('0.10.23','Faster work orders, materials, pricing and payroll preview','Refresh the whole app, keep phone lists compact, work from the right prices, and import internal project time.',
+  section('Work orders and projects','The BCI logo reloads the document and restores the permitted view. Mobile records start on one line; tap to show notes. Use short project labels such as 26-042 : BETA : WO1. Existing identifiers and issued records remain unchanged.'),
+  section('Materials and pricing','Put material filters first and open the exact catalog or profile price while retaining the draft. Pricing profiles can preview and update copied defaults without overriding custom rates unless selected.'),
+  section('My Time and Payroll','Show the employee’s own current and past pay-period summaries and supporting work history. The five-week view remains.'),
+  section('Import Work Hours','Payroll administrators can preview and import one employee’s hours into an open internal work order. Duplicate rows are skipped. Estimates and locked-period addenda do not change payroll. App Development and App Testing can be created on import at $42 per hour; imported internal work is not billed.')),
+
  release('0.10.22','Compact payroll printout','Put accountant totals first with a compact, optional supporting ledger.',
   section('Payroll print','Use matched employee names, a totals line, short work-order labels, and narrow Letter margins. Supporting rows omit journal notes and repeat their headers when they continue. Uncheck Include supporting entries for totals only. No calculations, snapshots, or payroll locks changed.')),
  release('0.10.21','Profile time and payroll corrections','Refresh from the logo, enter time from profiles, and reopen unpaid payroll for corrections.',

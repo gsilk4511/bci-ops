@@ -1,3 +1,4 @@
+import {workOrderLabel} from './work-order-label.js';
 import {workOrderTechnicianIcons} from './work-order-technician-icon.js';
 import {recordTools, recordManager, managingRecords} from './records.js';
 // Owns the work orders presentation. Shared state comes from the application shell.
@@ -18,24 +19,31 @@ function createdDate(value) {
 }
 
 function titleButton(w) {
-  return `<button type="button" class="rowlink" data-wo="${esc(w.id)}">${esc(w.title)}</button>`;
+  return `<button type="button" class="rowlink" data-wo="${esc(w.id)}">${esc(workOrderLabel(w,project(w.projectId)))}</button>`;
 }
 
 function mobileRow(w) {
   const client = billingName(customer(project(w.projectId)?.customerId));
   const released = Boolean(w.approvedAt) || releasedStates.has(w.status);
-  return `<li class="wo-mobile-item">
-    <dl class="wo-mobile-meta">
-      <div><dt>Client</dt><dd>${esc(client)}</dd></div>
-      <div><dt>Release</dt><dd class="${released ? 'wo-release-yes' : 'wo-release-no'}">${released ? 'Released' : 'Not released'}</dd></div>
-      <div><dt>Entries</dt><dd>${w.entries.length}</dd></div>
-      <div><dt>Created</dt><dd>${createdDate(w.createdAt)}</dd></div>
-    </dl>
-    <div class="wo-mobile-main">
-      ${titleButton(w)}${workOrderTechnicianIcons(w.entries,esc)}
+  const label=workOrderLabel(w,project(w.projectId));
+  return `<li class="wo-mobile-item"><details class="wo-mobile-disclosure">
+    <summary class="wo-mobile-summary">
+      <span class="wo-mobile-label" title="${esc(label)}">${esc(label)}</span>
+      <span class="wo-mobile-state">${esc(w.status?.replaceAll('-',' ')||'unknown')}</span>
+      <span class="wo-mobile-caret" aria-hidden="true">▾</span>
+    </summary>
+    <div class="wo-mobile-expanded">
+      <dl class="wo-mobile-meta">
+        <div><dt>Client</dt><dd>${esc(client)}</dd></div>
+        <div><dt>Release</dt><dd class="${released ? 'wo-release-yes' : 'wo-release-no'}">${released ? 'Released' : 'Not released'}</dd></div>
+        <div><dt>Entries</dt><dd>${w.entries.length}</dd></div>
+        <div><dt>Created</dt><dd>${createdDate(w.createdAt)}</dd></div>
+      </dl>
+      ${label!==w.title?'<p class="muted tiny">'+esc(w.title)+'</p>':''}
       <p class="muted wo-mobile-scope">${esc(w.description || 'No scope recorded.')}</p>
+      <button type="button" class="rowlink" data-wo="${esc(w.id)}" aria-label="Open work order ${esc(label)}">Open work order</button>${workOrderTechnicianIcons(w.entries,esc)}
     </div>
-  </li>`;
+  </details></li>`;
 }
 
 export function workorders() {

@@ -42,7 +42,8 @@ test('Money view rolls up each project once and customer/status filters scope ca
   moneyStatus:'all',moneyCustomer:'all',project:id=>projects[id],roundMoney:v=>Math.round(v*100)/100,status:String,table:(head,rows)=>rows.join('')};
  const link=new vm.SyntheticModule(Object.keys(attrs),function(){for(const [key,value] of Object.entries(attrs))this.setExport(key,value);},{context});
  const screen=new vm.SourceTextModule(readFileSync(new URL('../public/modules/money.js',import.meta.url),'utf8'),{context});
- await screen.link(()=>link);await screen.evaluate();
+ const labels=new vm.SourceTextModule(readFileSync(new URL('../public/modules/work-order-label.js',import.meta.url),'utf8'),{context});
+ await screen.link(name=>name==='../app.js'?link:labels);await screen.evaluate();
  const page=()=>screen.namespace.moneyPage();
  assert.match(page(),/Unbilled: \$300/);
  assert.match(page(),/Alpha build[\s\S]*2 work orders[\s\S]*?\$250[\s\S]*?Released wire pull/);

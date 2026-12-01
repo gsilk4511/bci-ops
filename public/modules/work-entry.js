@@ -26,7 +26,7 @@ export async function receiptPayload(file, uploadId){
 const entryOwner=(entry)=>Boolean(me?.email)&&Boolean(entry.employeeEmail||String(entry.tech||'').includes('@'))&&
  String(entry.employeeEmail||entry.tech).toLowerCase()===me.email.toLowerCase();
 const entryAvailable=(order,entry)=>!practiceMode&&can('workorders.view')&&!order.invoice&&Boolean(order.approvedAt)&&
- (me?.role==='admin'||can('entry.manage')||entryOwner(entry))&&!entry.payrollLocked;
+ (me?.role==='admin'||can('entry.manage')||entryOwner(entry))&&!entry.payrollLocked&&!entry.hoursImport;
 export const canEditJournalNote=(order,entry)=>!practiceMode&&can('workorders.view')&&can('entry.update')&&Boolean(order.approvedAt)&&
  (me?.role==='admin'||can('entry.manage')||entryOwner(entry));
 export const canEditEntry=(order,entry)=>entryAvailable(order,entry)&&can('entry.update');

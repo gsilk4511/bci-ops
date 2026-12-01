@@ -21,6 +21,7 @@ import {recordPrincipal,scopeState,authorizeRecordAction,assignRecord,stampRecor
 import {readWorkReceipt} from '../Models/work-entry.js';
 import {readWarehouseReceipt,warehouseFieldPurchases} from '../Models/warehouse-receipts.js';
 import {previewWorkorderRemoval} from '../Models/records.js';
+import {staffPayPeriod} from '../Models/staff-pay-period.js';
 import {validatedContributionYear} from '../Models/staff-profit-settings.js';
 import {staffAvatar,staffDirectoryDetail,staffMetrics,staffTechnicianIcons,staffView} from '../Models/staff.js';
 import {reconcileStock} from '../Models/stock-demand.js';
@@ -35,6 +36,7 @@ import { visibleState } from '../Models/visibility.js';
 import { planCatalogImport, catalogImportSummary } from '../Models/lib.js';
 import { createAccessSync } from '../Models/access-sync.js';
 import { payrollPreview } from '../Models/payroll.js';
+import {planWorkHours} from '../Models/work-hours-import.js';
 import { runCustomerImport } from '../Models/customer-import.js';
 import { permissionGroups, modulePermissions, permissionMatrix, permissionDependencies, effectiveAccess, effectivePermissions, authorizePermission } from '../Models/permissions.js';
 import {createHash} from 'node:crypto';
@@ -278,10 +280,10 @@ const databaseTablePermissions = {
 function response(res,status,value){res.writeHead(status,{'content-type':'application/json; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff','referrer-policy':'no-referrer','x-frame-options':'DENY','content-security-policy':"frame-ancestors 'none'"});res.end(JSON.stringify(value,(_key,item)=>typeof item==='bigint'?item.toString():item));}
 const profileWeather=createProfileWeather();
 const permissionPreview=permissionPreviewSessions(permissionPreviewFixture);
-const previewApis=new Set(['/api/state','/api/me','/api/action','/api/testing/database','/api/staff-summary','/api/changelog','/api/training/state','/api/training/action']);
+const previewApis=new Set(['/api/state','/api/me','/api/action','/api/testing/database','/api/staff-summary','/api/staff-pay-period','/api/changelog','/api/training/state','/api/training/action']);
 const previewAsset=(pathname)=>['/api/staff-directory/','/api/staff-avatar/','/api/vehicle-photo/','/api/vehicle-document/'].some(prefix=>pathname.startsWith(prefix));
 const previewExcluded=new Set(['mail.sync','mail.assign','notification.test','notification.subscribe','notification.unsubscribe','access.sync',
- 'users.set','users.remove','profiles.save','warehouse.purgePreview','warehouse.purgeApply','warehouse.patchPreview','warehouse.patchApply']);
+ 'entry.importHoursPreview','entry.importHoursApply','users.set','users.remove','profiles.save','warehouse.purgePreview','warehouse.purgeApply','warehouse.patchPreview','warehouse.patchApply']);
 
 const server=http.createServer(async(req,res)=>{
   try {
@@ -584,6 +586,12 @@ const server=http.createServer(async(req,res)=>{
       const result=staffDirectoryDetail(current,principal,url.pathname.split('/').at(-1),scoped);
       return response(res,result?200:404,result||{error:'Staff profile unavailable'});
     }
+    if(url.pathname==='/api/staff-pay-period'){
+      if(req.method!=='GET')return response(res,405,{error:'Method not allowed'});
+      if(!permissions.includes('staff.view'))return response(res,403,{error:'Staff access required'});
+      const start=url.searchParams.get('start')??undefined,end=url.searchParams.get('end')??undefined;
+      return response(res,200,staffPayPeriod(current,principal,scoped,{start,end}));
+    }
     if(url.pathname==='/api/staff-summary'){
       if(req.method!=='GET')return response(res,405,{error:'Method not allowed'});
       if(!permissions.includes('staff.view'))return response(res,403,{error:'Staff access required'});
@@ -679,6 +687,7 @@ const server=http.createServer(async(req,res)=>{
         const {fingerprint,rates,changes}=planPricing(scoped,body.data.proposal);
         return response(res,200,{ok:true,result:{fingerprint,rates,changes:permissions.includes('workorders.view')?changes:[],changedEntries:changes.length}});
       }
+      if(body.action==='entry.importHoursPreview') return response(res,200,{ok:true,result:planWorkHours(current,body.data,principal).summary});
       if(body.action==='payroll.preview') return response(res,200,{ok:true,result:payrollPreview(scoped,body.data.start,body.data.end)});
       if(body.action==='customers.importPreview') return response(res,200,{ok:true,result:runCustomerImport(structuredClone(current),body.data)});
       if(body.action==='catalog.packPreview')return response(res,200,{ok:true,result:planCatalogPack(current,body.data.pack,catalogPhotoIds,catalogPackPhotoPolicy).summary});

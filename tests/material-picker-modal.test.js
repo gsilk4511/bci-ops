@@ -20,12 +20,12 @@ const element=()=>({
 test('Log Materials grid shows ten selections, keeps selection across filters, and validates the work scope on submit',async()=>{
  if(!vm.SourceTextModule)return;
  const form=element(),dialog=element(),modalContent=element(),placeholder=element(),nodes=new Map();
- const controlNames=['catalogId','partSearchText','partCategoryFilter','partTypeFilter','partBrandFilter','quantity','location','changeId','date'];
+ const controlNames=['catalogId','partSearchText','partCategoryFilter','partTypeFilter','partBrandFilter','partPresenceFilter','quantity','location','changeId','date'];
  form.elements=Object.fromEntries(controlNames.map(name=>[name,{...element(),name,form}]));
  Object.assign(form.elements.quantity,{validity:{valid:true},value:'2'});
  Object.assign(form.elements.location,{value:'BCI Warehouse'});
  form.elements.date.value='2026-11-20';
- for(const id of ['#materialPreview','#materialMatches','#materialRows','#materialPrevious','#materialNext','#materialStock','.bci-material-shortcuts','.form-error','button[type=submit]'])nodes.set(id,element());
+ for(const id of ['#materialPreview','#materialMatches','#materialRows','#materialPrevious','#materialNext','#materialStock','.form-error','button[type=submit]'])nodes.set(id,element());
  form.querySelector=selector=>nodes.get(selector)||null;
  form.dispatchFrom=event=>{for(const fn of form.events[event.type]||[])fn(event);};
  const selectors=new Map([['#actionForm',form],['#modal',dialog],['#modalContent',modalContent]]);
@@ -56,6 +56,8 @@ test('Log Materials grid shows ten selections, keeps selection across filters, a
  function load(file){
   if(cache.has(file))return cache.get(file);
   let source=fs.readFileSync(file,'utf8');
+  if(file.endsWith('/material-default-price.js'))source="export function openMaterialDefaultPrice(item,options){globalThis.priceCall={item,options};}";
+  if(file.endsWith('/pricing.js'))source=source.replace('export function openPricingProfileItem(', 'function originalOpenPricingProfileItem(')+"\nexport function openPricingProfileItem(profileId,itemId,options){globalThis.priceCall={profileId,itemId,options};}";
   if(file.endsWith('/app.js'))source+='\nglobalThis.injectTestData=(value)=>{data=value;me=value.me;};';
   const module=new vm.SourceTextModule(source,{context,identifier:file});cache.set(file,module);return module;
  }
@@ -72,7 +74,9 @@ test('Log Materials grid shows ten selections, keeps selection across filters, a
  ]};
  context.injectTestData(state);
  app.namespace.openWorkEntry(order,true);
- assert.match(modalContent.innerHTML,/Quick material filters/);
+ assert.match(modalContent.innerHTML,/<fieldset[^>]*><legend>Filter parts/);
+ assert.doesNotMatch(modalContent.innerHTML,/Quick material filters|<summary>Filter/);
+ assert.doesNotMatch(nodes.get('#materialRows').innerHTML,/data-material-price/);
  assert.match(modalContent.innerHTML,/\+ Add Receipt/);
  const rows=nodes.get('#materialRows');
  const shown=()=>[...rows.innerHTML.matchAll(/data-material-choice="([^"]+)"/g)].map(match=>match[1]);
@@ -99,7 +103,7 @@ test('Log Materials grid shows ten selections, keeps selection across filters, a
  const enter={type:'keydown',key:'Enter',preventDefault(){this.prevented=true;}};
  search.dispatchEvent(enter);assert.equal(enter.prevented,true);
  // Tap the exact box SKU row.
- const choose=async id=>rows.fire('click',{closest(){return {dataset:{materialChoice:id}};}});
+ const choose=async id=>rows.fire('click',{closest(selector){return selector.includes('material-choice')?{dataset:{materialChoice:id}}:null;}});
  await choose(pack.id);
  assert.equal(form.elements.catalogId.value,pack.id);
  assert.match(nodes.get('#materialPreview').innerHTML,/Pack qty: 25/);
@@ -136,6 +140,35 @@ test('Log Materials grid shows ten selections, keeps selection across filters, a
  assert.equal(submission.quantity,'2');
  assert.equal(submission.location,'BCI Warehouse');
  assert.equal(submission.receipt,null);
- for(const field of ['partSearchText','partCategoryFilter','partTypeFilter','partBrandFilter','unit'])assert.equal(Object.hasOwn(submission,field),false);
+ for(const field of ['partSearchText','partCategoryFilter','partTypeFilter','partBrandFilter','partPresenceFilter','unit'])assert.equal(Object.hasOwn(submission,field),false);
  assert.equal(saved,true);
+
+ // The price shortcut receives the exact visible SKU, independent of selection.
+ dialog.hidden=false;form.isConnected=true;
+ const admin={...state.me,permissions:[...state.me.permissions,'pricing.view','catalog.update','pricing.profile.save']};
+ context.injectTestData({...state,me:admin});
+ app.namespace.openWorkEntry(order,true);
+ search.value='PACK-25';await search.fire('input');await choose(pack.id);
+ form.elements.quantity.value='4';
+ assert.match(rows.innerHTML,/data-material-price="PACK-25"/);
+ const clickPrice=id=>rows.fire('click',{closest(selector){return selector.includes('material-price')?{dataset:{materialPrice:id}}:null;}});
+ const originalModal=modalContent.innerHTML;
+ await clickPrice(pack.id);
+ assert.equal(context.priceCall.item.id,pack.id);
+ context.priceCall.options.onReturn({saved:false});
+ assert.equal(modalContent.innerHTML,originalModal);
+ order.effectivePricing={id:'job-profile',name:'Job profile',scope:'Work order'};
+ context.injectTestData({...state,me:admin,materialPriceAvailability:{'job-profile':[pack.id]}});
+ await search.fire('input');
+ assert.match(rows.innerHTML,/Pricing needed/);
+ await clickPrice(pack.id);
+ assert.equal(context.priceCall.profileId,'job-profile');
+ assert.equal(context.priceCall.itemId,pack.id);
+ context.injectTestData({...state,me:admin,materialPriceAvailability:{'job-profile':[]}});
+ context.priceCall.options.onReturn({saved:true});
+ assert.doesNotMatch(rows.innerHTML,/Pricing needed/);
+ assert.equal(form.elements.catalogId.value,pack.id);
+ assert.equal(form.elements.quantity.value,'4');
+ assert.equal(search.value,'PACK-25');
+ assert.equal(modalContent.innerHTML,originalModal);
 });

@@ -1,3 +1,4 @@
+import {projectAbbreviation} from '../public/modules/work-order-label.js';
 import { createHash, randomUUID } from 'node:crypto';
 import {stockMovement} from './work-entry.js';
 import {reconcileStock} from './stock-demand.js';
@@ -31,7 +32,7 @@ function deletionPlans(state,ids){
   if(!order)throw Error('Work order changed. Refresh and try again.');
   const receipts=order.receipts||[];
   const tickets=(state.tickets||[]).filter(ticket=>ticket.workorderId===id);
-  const payroll=order.entries.filter(entry=>['labor','travel'].includes(entry.type));
+  const payroll=order.entries.filter(entry=>!entry.payrollExcluded&&['labor','travel'].includes(entry.type));
   // Physical replenishment is independent of an archived job's issued material.
   const movements=(state.movements||[]).filter(movement=>movement.workorderId===id&&movement.type!=='field-purchase');
   const groups=new Map();
@@ -207,6 +208,7 @@ export function handleRecordAction(state,action,data,actor){
   patch.address=requiredText(data.address,'Address',300);
  }else if(kind==='project'){
   patch.name=requiredText(data.name,'Project name');
+  if(Object.hasOwn(data,'abbreviation'))patch.abbreviation=projectAbbreviation(data.abbreviation);
   patch.site=requiredText(data.site,'Jobsite');
   patch.po=String(data.po||'').trim().slice(0,80);
  }else if(kind==='workorder'){

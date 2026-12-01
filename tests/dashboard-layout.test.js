@@ -52,7 +52,7 @@ test('Dashboard shows project/work queues, preserves service desk, snaps pointer
   me:{email:'office@example.invalid',permissions:office}, today:()=> '2026-11-26',can:key=>office.includes(key),
   card:(title)=>title,catalog:()=>null,data:{projects:[project],customers:[client],workorders:[row],dashboardLayout:layout,ticketOverview:{tickets:[]}},
   esc:String,fmt:n=>String(n||0),head:(title,kicker,sub,action)=>title+action,labelFor:()=>project.name,modal:()=>{},
-  f:()=>'',projectLabel:p=>p.name,render:()=>{},send:async(action,data)=>{saved={action,...data};},show:()=>{},status:String,view:'dashboard'
+  f:()=>'',project:id=>id===project.id?project:null,projectLabel:p=>p.name,render:()=>{},send:async(action,data)=>{saved={action,...data};},show:()=>{},status:String,view:'dashboard'
  };
  const app=new vm.SyntheticModule(Object.keys(values),function(){for(const [key,value] of Object.entries(values))this.setExport(key,value);},{context});
  const asset=path=>new vm.SourceTextModule(readFileSync(new URL('../public/modules/'+path,import.meta.url),'utf8'),{context});

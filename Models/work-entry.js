@@ -37,6 +37,7 @@ export function logEntryChange(state,order,action,actor,before,after){
 export function editWorkEntry(state,order,action,data,actor,buildEntry){
  const before=order.entries.find(row=>row.id===data.entryId);
  if(!before||!mayEditWorkEntry(before,actor))throw Error('You can only edit entries recorded under your account');
+ if(before.hoursImport)throw Error('Imported hours keep their original audit record. Review the import before saving.');
  if((before.revision||'')!==data.revision)throw Error('This entry changed. Refresh and try again.');
  if(order.invoice||(state.projectInvoices||[]).some(inv=>inv.orders?.some(item=>item.id===order.id||item.workorderId===order.id)))throw Error('An invoice already contains this order. Use an invoice adjustment instead.');
  if(timeTypes.has(before.type))checkTimeEntry(state,{date:before.date});

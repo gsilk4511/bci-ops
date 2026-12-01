@@ -1,3 +1,4 @@
+import {workOrderLabel} from './work-order-label.js';
 import {entryCharge} from './work-entry-charge.js';
 import {emailIntakePanel} from './mail-intake.js';
 // Tickets owns the client queue, ticket forms, and review actions.
@@ -45,7 +46,7 @@ function clientDetails(client) {
     ${can('customers.view') ? `<p>${esc([client.email, client.phone].filter(Boolean).join(' · '))}</p>
       <h3>Job contacts</h3><ul>${(client.contacts || []).map(contact => `<li>${esc([contact.name, contact.phone, contact.email].filter(Boolean).join(' · '))}</li>`).join('')}</ul>` : ''}
     ${can('projects.view') ? `<h3>Projects</h3><ul>${projects.map(project => `<li>${pick(project.id,projectLabel(project),'data-project')}</li>`).join('')}</ul>` : ''}
-    ${can('workorders.view') ? `<h3>Work orders</h3><ul>${orders.map(order => `<li>${pick(order.id,order.title,'data-wo')} · ${esc(order.status)}${can('finance.view') && order.invoice ? ' · ' + fmt(bill(order).total) : ''}</li>`).join('')}</ul>` : ''}
+    ${can('workorders.view') ? `<h3>Work orders</h3><ul>${orders.map(order => `<li>${pick(order.id,workOrderLabel(order,data.projects.find(p=>p.id===order.projectId)),'data-wo')} · ${esc(order.status)}${can('finance.view') && order.invoice ? ' · ' + fmt(bill(order).total) : ''}</li>`).join('')}</ul>` : ''}
   </section>`;
 }
 
@@ -61,7 +62,7 @@ function reviewGrid(tickets) {
     tickets.filter(relevantReview).map(ticket=>{
       const order=orderById(ticket.workorderId);
       const project=data.projects.find(p=>p.id===order.projectId);
-      return `<tr><td>${pick(ticket.id,order.title,'data-ticket-open')}</td><td>${esc([clientName(ticket.clientId),project&&projectLabel(project)].filter(Boolean).join(' · '))}</td><td>${esc(order.closeout.submittedBy || order.closeout.submittedEmail || '—')}</td><td>${esc(dateLabel(order.closeout.at))}</td><td>${order.entries?.length || 0}</td><td>Ready for review</td></tr>`;
+      return `<tr><td>${pick(ticket.id,workOrderLabel(order,project),'data-ticket-open')}</td><td>${esc([clientName(ticket.clientId),project&&projectLabel(project)].filter(Boolean).join(' · '))}</td><td>${esc(order.closeout.submittedBy || order.closeout.submittedEmail || '—')}</td><td>${esc(dateLabel(order.closeout.at))}</td><td>${order.entries?.length || 0}</td><td>Ready for review</td></tr>`;
     }));
 }
 function prospectsGrid(tickets) {
@@ -217,7 +218,7 @@ function ticketForm(ticket) {
     form.elements[name].value = selected || '';
     if (form.elements[name].selectedIndex < 0) form.elements[name].value = '';
   };
-  const refreshOrders = selected => fill('workorderId','No work order',data.workorders.filter(order=>order.projectId===form.elements.projectId?.value).map(order=>[order.id,order.title]),selected);
+  const refreshOrders = selected => fill('workorderId','No work order',data.workorders.filter(order=>order.projectId===form.elements.projectId?.value).map(order=>[order.id,workOrderLabel(order,data.projects.find(p=>p.id===order.projectId))]),selected);
   const refresh = existing => {
     const client = options.clients.find(record=>record.id===form.elements.clientId?.value);
     fill('projectId','No project',data.projects.filter(project=>project.customerId===client?.id).map(project=>[project.id,projectLabel(project)]),existing?.projectId);

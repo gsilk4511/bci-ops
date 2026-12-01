@@ -255,6 +255,10 @@ export function authorizePermission(action,role,permissions,data) {
   if(role!=='admin'||!['payroll.view','payroll.approve'].every(key=>permissions.includes(key)))throw Error('Payroll administrator access required');
   return;
  }
+ if(action==='entry.importHoursPreview'||action==='entry.importHoursApply'){
+  if(role!=='admin'||!['workorders.view','entry.add','staff.manage','payroll.view','payroll.approve'].every(key=>permissions.includes(key)))throw Error('Payroll administrator work-order access required.');
+  return;
+ }
  if(action==='entry.addForEmployee'){
   if(role!=='admin'||!['workorders.view','entry.add','staff.manage'].every(key=>permissions.includes(key)))throw Error('Employer work-order entry access required');
   return;
@@ -277,7 +281,7 @@ export function authorizePermission(action,role,permissions,data) {
    if(view&&!permissions.includes(view))throw Error('Assignment target view permission required');
   }else{
    action='pricing.profile.save';
-   if(data?.proposal?.bulk&&!permissions.includes('pricing.profile.bulk'))throw Error('Bulk pricing permission required');
+   if((data?.proposal?.bulk||data?.proposal?.kind==='sync-defaults')&&!permissions.includes('pricing.profile.bulk'))throw Error('Bulk pricing permission required');
   }
  }
  if(action==='mail.assign'&&!permissions.includes('ticket.create'))throw Error('Create ticket permission required');

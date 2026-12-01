@@ -252,7 +252,7 @@ export function estimateAction(state,action,data,actor,createProject,createWorkO
   if(estimate.pricingProfileId&&!profile)throw Error('Restore the estimate pricing profile before conversion');
   const contactId=data.contactId??estimate.contactId;
   if(contactId&&!client.contacts?.some(item=>item.id===contactId))throw Error('Choose a contact for this client');
-  const project=createProject({customerId:estimate.clientId,name:data.title??estimate.title,site:data.site??estimate.site,contactId,po:data.po??estimate.po??''});
+  const project=createProject({customerId:estimate.clientId,name:data.title??estimate.title,abbreviation:data.abbreviation,site:data.site??estimate.site,contactId,po:data.po??estimate.po??''});
   if(estimate.pricingProfileId&&profile)project.pricingProfileId=profile.id;
   project.estimateId=estimate.id;
   project.estimatedScope=estimate.scope;

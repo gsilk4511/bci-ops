@@ -1,3 +1,4 @@
+import {rememberRefresh,consumeRefresh} from './modules/full-refresh.js';
 import {spendClockPage,wireMarketFeed} from './modules/spend-clock.js';
 import './modules/tactile-buttons.js';
 import {bindMenuSounds} from './modules/menu-sounds.js';
@@ -12,7 +13,8 @@ import {assignmentLink} from './modules/record-assignments.js';
 import {canEditJournalNote,receiptPicker,receiptPayload} from './modules/work-entry.js';
 import {clientPortal,readyForProgress} from './modules/project-billing.js';
 import {wireProfileWeather} from './modules/profile-weather.js';
-import {staffPage,refreshDirectoryProfile} from './modules/staff.js';
+import {projectAbbreviationHint} from './modules/work-order-label.js';
+import {staffPage} from './modules/staff.js';
 import {calendarPage,calendarBackButton,restoreCalendarScroll,clearCalendar} from './modules/calendar.js';
 import {fleetPage,selectFleetVehicle} from './modules/fleet.js';
 import {workOrderDocument} from './modules/work-order-document.js';
@@ -29,12 +31,13 @@ import { projectsHub } from './modules/projects.js';
 import { workorders } from './modules/work-orders.js';
 import { warehouse, warehouseName } from './modules/warehouse.js';
 import {partCategory,partColor,partMeta,partSearch,photoThumbnail} from './modules/catalog-photos.js';
-import {materialBrand,materialFacets,materialHasIdentity,materialShortcuts,materialSignals,materialUnitLabel,rankMaterials} from './modules/material-picker.js';
+import {materialBrand,materialFacets,materialHasIdentity,materialSignals,materialUnitLabel,rankMaterials} from './modules/material-picker.js';
 import { moneyPage } from './modules/money.js';
 import { reports } from './modules/reports.js';
 import {payrollDocument} from './modules/payroll-document.js';
 import { payrollPage } from './modules/payroll.js';
-import { catalogPage, wirePricingPage } from './modules/pricing.js';
+import { catalogPage, wirePricingPage, openPricingProfileItem } from './modules/pricing.js';
+import {openMaterialDefaultPrice} from './modules/material-default-price.js';
 import { teamPage } from './modules/team.js';
 import { accessDescriptors, effectiveModuleAccess, profileEditorValues, modeLabels, scopeLabels, scopedAreas, areaLabel } from './modules/access-matrix.js';
 import { testingPage } from './modules/database-testing.js';
@@ -184,7 +187,7 @@ function createProjectFromHub(payer,contact){
  if(!data.customers.length){show('Create a billing client in Customers first',true);return;}
  modal('New project',(payer?`<p>Billing client · ${esc(billingName(payer))}</p>`:
   f('customerId','Type 1 billing client',{select:clientOptions(),required:true,value:projectClient}))+contactFields()+
-  f('name','Project name',{required:true})+f('site','Jobsite / site name')+f('po','Client PO number (optional)')+
+  f('name','Project name',{required:true})+f('abbreviation','Project abbreviation',{required:true,hint:projectAbbreviationHint})+f('site','Jobsite / site name')+f('po','Client PO number (optional)')+
   (can('pricing.project')?serviceCategoryField():''),async values=>{
    const saved=await send('project.create',{...contactPayload(values),customerId:payer?.id||values.customerId});
    selectedProject=saved.id;selectedWO=null;view='projects';render();
@@ -763,15 +766,24 @@ async function reload(){
  const access=practiceMode?data.liveAccess||me:me;
  accessFingerprint=JSON.stringify([access.email,access.role,[...access.permissions].sort(),access.recordScopes||{},access.accessRevision||0]);
  document.body.classList.toggle('practice-mode',practiceMode);
- if(initialLink&&!practiceMode){
+ if(initialLink){
   initialLink=false;
-  const query=new URLSearchParams(window.location?.search||'');
-  if(query.has('spend-clock')&&visibleView('spend-clock'))view='spend-clock';
-  if(query.has('calendar')&&visibleView('calendar'))view='calendar';
-  if(query.has('estimate')&&visibleView('estimates'))view='estimates';
-  if(query.has('notifications')&&can('notification.view'))view='notifications';
-  if((query.has('ticket')||query.has('tickets')||query.has('intake'))&&can('tickets.view')){
-   view='tickets';selectTicketLink(query.get('ticket'),query.has('intake')&&Boolean(data.mailIntake),query.get('tickets'));
+  let saved=null;
+  try{saved=consumeRefresh(sessionStorage,{email:me.email,path:window.location.pathname});}catch{}
+  if(saved&&saved.practice===practiceMode&&visibleView(saved.view)){
+   view=saved.view;
+   selectedWO=view==='workorders'&&wo(saved.selectedWO)?saved.selectedWO:null;
+   selectedProject=view==='projects'&&project(saved.selectedProject)?saved.selectedProject:null;
+   selectedClientPortal=view==='customers'&&customer(saved.selectedClientPortal)?saved.selectedClientPortal:null;
+  }else if(!practiceMode){
+   const query=new URLSearchParams(window.location?.search||'');
+   if(query.has('spend-clock')&&visibleView('spend-clock'))view='spend-clock';
+   if(query.has('calendar')&&visibleView('calendar'))view='calendar';
+   if(query.has('estimate')&&visibleView('estimates'))view='estimates';
+   if(query.has('notifications')&&can('notification.view'))view='notifications';
+   if((query.has('ticket')||query.has('tickets')||query.has('intake'))&&can('tickets.view')){
+    view='tickets';selectTicketLink(query.get('ticket'),query.has('intake')&&Boolean(data.mailIntake),query.get('tickets'));
+   }
   }
  }
  if(!visibleView(view)){view=navItems.find(([id])=>visibleView(id))?.[0]||'dashboard';selectedWO=null;selectedProject=null;}render();}
@@ -814,26 +826,20 @@ async function send(action,payload){
   const result=await practiceRequest(action,payload);
   await reload();show('Saved in practice');return result;
  }
- const r=await fetch('/api/action',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,data:payload})});const j=await r.json();if(!r.ok||!j.ok){if(r.status===401||r.status===403)await refreshAccess();throw Error(j.error||'Could not save');}if(['timeAttribution.apply','payroll.reopen'].includes(action))payrollDraft=null;try{await reload();show('Saved');}catch{show('Saved. Refresh the page to see the update.',true);}return j.result;}
+ const r=await fetch('/api/action',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,data:payload})});const j=await r.json();if(!r.ok||!j.ok){if(r.status===401||r.status===403)await refreshAccess();throw Error(j.error||'Could not save');}if(['timeAttribution.apply','payroll.reopen','entry.importHoursApply'].includes(action))payrollDraft=null;try{await reload();show('Saved');}catch{show('Saved. Refresh the page to see the update.',true);}return j.result;}
 const f=(name,label,opts={})=>`<div class="field"><label for="f_${name}">${esc(label)}</label>${opts.select?`<select id="f_${name}" name="${name}" ${opts.hint?`aria-describedby="hint_${name}"`:''} ${opts.required?'required':''}>${opts.select.map(([val,txt])=>`<option value="${esc(val)}" ${val===opts.value?'selected':''}>${esc(txt)}</option>`).join('')}</select>`:opts.textarea?`<textarea id="f_${name}" name="${name}" ${opts.hint?`aria-describedby="hint_${name}"`:''} ${opts.required?'required':''} placeholder="${esc(opts.placeholder||'')}">${esc(opts.value||'')}</textarea>`:`<input id="f_${name}" name="${name}" ${opts.hint?`aria-describedby="hint_${name}"`:''} type="${opts.type||'text'}" ${opts.required?'required':''} ${opts.min!=null?`min="${opts.min}"`:''} ${opts.step?`step="${opts.step}"`:''} value="${esc(opts.value||'')}" placeholder="${esc(opts.placeholder||'')}">`}${opts.hint?`<small class="inlinehint" id="hint_${name}">${esc(opts.hint)}</small>`:''}</div>`;
 const choose=arr=>arr.map(x=>[x.id,x.name]);
-document.querySelector('#refreshApp')?.addEventListener('click',async event=>{
+document.querySelector('#refreshApp')?.addEventListener('click',event=>{
  const button=event.currentTarget;
- if(button.disabled||!guardEstimateNavigation())return;
- if(document.querySelector('#modal:not([hidden])')){
-  show('Close or save the open form before refreshing.',true);return;
+ if(button.disabled||!me||!guardEstimateNavigation())return;
+ const open=document.querySelector('#modal:not([hidden]), dialog[open]');
+ if(open?.querySelector('[data-saving="true"]')){
+  show('Wait for saving to finish before refreshing.',true);return;
  }
- if(view==='payroll'&&payrollDraft&&window.confirm&&!window.confirm('Refresh Payroll and discard the current review draft?'))return;
+ if((open||view==='payroll'&&payrollDraft)&&!window.confirm('Refresh the whole page and discard unsaved changes?'))return;
+ try{rememberRefresh(sessionStorage,{view,selectedWO,selectedProject,selectedClientPortal,email:me.email,path:window.location.pathname,practice:practiceMode});}catch{}
  button.disabled=true;button.setAttribute('aria-busy','true');
- try{
-  if(view==='payroll')payrollDraft=null;
-  await reload();
-  if(me){
-   if(view==='staff')await refreshDirectoryProfile();
-   show('Refreshed');
-  }
- }catch{show('Could not refresh. Check your connection and try again.',true);}
- finally{button.disabled=false;button.removeAttribute('aria-busy');}
+ window.location.reload();
 });
 function modal(title,contents,action,pre=''){
  const node=$('#modal');
@@ -888,14 +894,13 @@ function openWorkEntry(w,material){
  const changeField=approved.length?f('changeId','Approved scope',{select:[['','Original scope'],...approved.map(change=>[change.id,change.description])]}):'';
  const shared=f('date','Work date',{type:'date',value:today(),required:true})+changeField;
  const item=material?'<input type="hidden" name="catalogId">':f('catalogId','Labor or travel service',{required:true,select:[['','Select']]});
- const materialFilters='<div class="bci-material-picker">'+f('partSearchText','Search parts',{type:'search',placeholder:'Name, brand, color, part # or SKU'})+
-  '<div class="bci-material-shortcuts" role="group" aria-label="Quick material filters">'+materialShortcuts.map(([key,label])=>
-   `<button class="secondary small" type="button" data-material-filter="${key}" aria-pressed="${key==='all'}">${esc(label)}</button>`).join('')+'</div>'+
-  '<details class="bci-material-facets"><summary>Filter by category, type, or brand</summary><div class="bci-part-filters">'+
+ const materialFilters='<div class="bci-material-picker"><fieldset class="bci-material-facets"><legend>Filter parts</legend><div class="bci-part-filters">'+
   f('partCategoryFilter','Category',{select:[['','All categories']]})+
   f('partTypeFilter','Type',{select:[['','All types']]})+
   f('partBrandFilter','Brand',{select:[['','All brands']]})+
-  '</div></details><p class="muted tiny" id="materialMatches" role="status"></p>'+
+  f('partPresenceFilter','Availability',{select:[['all','All parts'],['inStock','In stock'],['recent','Recently used']]})+
+  f('partSearchText','Search these results',{type:'search',placeholder:'Name, brand, color, part # or SKU'})+
+  '</div></fieldset><p class="muted tiny" id="materialMatches" role="status"></p>'+
   '<div class="bci-material-grid" role="region" aria-label="Matching parts"><div class="bci-material-grid-head" aria-hidden="true"><span>Part / item number</span><span>Category / unit</span><span>Availability</span></div><ul id="materialRows" aria-label="Matching parts"></ul></div>'+
   '<div class="bci-material-pager"><button type="button" class="secondary small" id="materialPrevious">Previous 10</button><button type="button" class="secondary small" id="materialNext">Next 10</button></div></div>';
  const fields=material?materialFilters+item+
@@ -910,12 +915,18 @@ function openWorkEntry(w,material){
  const submissionId=crypto.randomUUID();
  const draftId=material?submissionId:undefined;
  const draftEndpoint=practiceMode?'/api/training/action':'/api/action';
- const needsPartPricing=(item,changeId)=>Boolean(item?.needsPricing&&!w.effectivePricing?.id&&!approved.some(change=>change.id===changeId&&change.lines.some(line=>line.catalogId===item.id)));
+ const currentOrder=()=>wo(w.id)||w;
+ const signedPart=(item,changeId)=>approved.some(change=>change.id===changeId&&change.lines.some(line=>line.catalogId===item.id));
+ const needsPartPricing=(item,changeId)=>{
+  if(!item||currentOrder().internalTask||signedPart(item,changeId))return false;
+  const profileId=currentOrder().effectivePricing?.id;
+  return profileId?(data.materialPriceAvailability?.[profileId]||[]).includes(item.id):Boolean(item.needsPricing);
+ };
  let queue=Promise.resolve(), saved=false, timer;
  modal(material?'Log materials':'Log time',fields,async values=>{
   clearTimeout(timer);
   await queue;
-  const {receiptPhoto,partSearchText,partCategoryFilter,partTypeFilter,partBrandFilter,...entryValues}=values;
+  const {receiptPhoto,partSearchText,partCategoryFilter,partTypeFilter,partBrandFilter,partPresenceFilter,...entryValues}=values;
   if(material&&!entryValues.catalogId)throw Error('Select a part from the results first.');
   if(material&&needsPartPricing(data.catalog.find(item=>item.id===entryValues.catalogId),entryValues.changeId))throw Error('Pricing needed: set a price or use a priced profile or approved change before logging this part.');
   const receipt=material?await receiptPayload(receiptPhoto,submissionId):null;
@@ -923,14 +934,14 @@ function openWorkEntry(w,material){
   saved=true;
  });
  const form=$('#actionForm');
- const {catalogId,partCategoryFilter,partTypeFilter,partBrandFilter,partSearchText}=form.elements;
+ const {catalogId,partCategoryFilter,partTypeFilter,partBrandFilter,partPresenceFilter,partSearchText}=form.elements;
  const preview=form.querySelector('#materialPreview');
  const matches=form.querySelector('#materialMatches'),rowsBox=form.querySelector('#materialRows');
  const nextPage=form.querySelector('#materialNext'),prevPage=form.querySelector('#materialPrevious');
- const catalogById=material?new Map(data.catalog.filter(item=>item.type==='material').map(item=>[item.id,item])):null;
+
  const signals=material?materialSignals(data.workorders,data.inventory,{orderId:w.id,email:me?.email,warehouseName}):null;
- const filters=material?new Set([partCategoryFilter,partTypeFilter,partBrandFilter,partSearchText]):null;
- let shortcut='all', page=0;
+ const filters=material?new Set([partCategoryFilter,partTypeFilter,partBrandFilter,partPresenceFilter,partSearchText]):null;
+ let page=0;
  const identityLabel=item=>materialHasIdentity(item)?'':'Legacy / identity unverified';
  const pricingHelp='Pricing needed before this part can be logged. Ask the office to set pricing for this SKU or choose a record already priced for this scope.';
  const relevantSignal=item=>{
@@ -940,7 +951,7 @@ function openWorkEntry(w,material){
  };
  function refreshPreview(){
   if(!preview)return;
-  const item=catalogById.get(catalogId.value);
+  const item=catalog(catalogId.value);
   const blocked=needsPartPricing(item,form.elements.changeId?.value);
   preview.innerHTML=item?
    '<strong>Selected: '+esc(item.name)+'</strong><span id="materialUnitHint">'+esc([partMeta(item)||item.sku,materialUnitLabel(item)].filter(Boolean).join(' · '))+'</span>'+
@@ -970,6 +981,7 @@ function openWorkEntry(w,material){
    fillFacet(partTypeFilter,materialFacets(choices,{category}).types,'All types');
    const facetType=partTypeFilter.value;
    fillFacet(partBrandFilter,materialFacets(choices,{category,type:facetType}).brands,'All brands');
+   const shortcut=partPresenceFilter.value||'all';
    const rankFilters={query:partSearchText.value,category,type:facetType,brand:partBrandFilter.value,shortcut};
    const result=rankMaterials(choices,signals,rankFilters,item=>!needsPartPricing(item,change?.id));
    const grid=materialGridPage(result,page);
@@ -979,21 +991,22 @@ function openWorkEntry(w,material){
    const outside=selected&&!result.some(item=>item.id===selected.id);
    matches.textContent=grid.total?
     `Showing ${grid.start}–${grid.end} of ${grid.total} parts.${change?' Approved change parts only.':''}`:
-    shortcut==='recent'?'No matching recently used parts. Try All Parts.':
-    shortcut==='inStock'?'No matching parts on hand. Try All Parts.':'No matching parts. Change the filters.';
+    shortcut==='recent'?'No matching recently used parts. Set Availability to All parts.':
+    shortcut==='inStock'?'No matching parts on hand. Set Availability to All parts.':'No matching parts. Change the filters.';
    if(outside)matches.textContent+=' Your selected part is outside these filters.';
    if(previous&&!selected)matches.textContent+=' Selection cleared because it is not available in this work scope.';
    rowsBox.innerHTML=grid.rows.map(item=>{
     const details=[materialBrand(item),item.catalogInfo?.mpn||item.sku,partColor(item),identityLabel(item)].filter(Boolean).join(' · ');
     const available=[relevantSignal(item),needsPartPricing(item,change?.id)?'Pricing needed':''].filter(Boolean).join(' · ');
-    return `<li><button type="button" class="secondary bci-material-row" data-material-choice="${esc(item.id)}" aria-pressed="${item.id===selected?.id}">
+    const canEdit=!practiceMode&&!change&&!currentOrder().internalTask&&can('pricing.view')&&
+     (currentOrder().effectivePricing?.id?can('pricing.profile.save'):can('catalog.update'));
+    return `<li${canEdit?' class="bci-material-row-with-price"':''}><button type="button" class="secondary bci-material-row" data-material-choice="${esc(item.id)}" aria-pressed="${item.id===selected?.id}">
      <span class="bci-material-row-name"><b>${esc(item.name)}</b><small>${esc(details)}</small></span>
      <span class="bci-material-row-unit">${esc([partCategory(item),materialUnitLabel(item)].filter(Boolean).join(' · '))}</span>
      <span class="bci-material-row-stock"><small>${esc(available)}</small><span data-selection-marker>${item.id===selected?.id?'Selected':'Select'}</span></span>
-    </button></li>`;
+    </button>${canEdit?`<button type="button" class="rowlink bci-material-price" data-material-price="${esc(item.id)}" aria-label="Edit price for ${esc(item.name)}">Edit price</button>`:''}</li>`;
    }).join('');
    prevPage.disabled=page===0;nextPage.disabled=page+1>=grid.pages;
-   for(const button of form.querySelectorAll('[data-material-filter]'))button.setAttribute('aria-pressed',String(button.dataset.materialFilter===shortcut));
    refreshPreview();return;
   }
   catalogId.replaceChildren(new Option('Select rate',''),...choices.map(item=>new Option(item.name,item.id)));
@@ -1006,18 +1019,26 @@ function openWorkEntry(w,material){
  form.elements.changeId?.addEventListener('change',filterChanged);
  partSearchText?.addEventListener('input',filterChanged);
  partSearchText?.addEventListener('keydown',event=>{if(event.key==='Enter')event.preventDefault();});
- for(const control of [partCategoryFilter,partTypeFilter,partBrandFilter])control?.addEventListener('change',filterChanged);
+ for(const control of [partCategoryFilter,partTypeFilter,partBrandFilter,partPresenceFilter])control?.addEventListener('change',filterChanged);
  catalogId.addEventListener('change',refreshPreview);
  if(material){
-  form.querySelector('.bci-material-shortcuts').addEventListener('click',event=>{
-   const button=event.target.closest('button[data-material-filter]');
-   if(!button)return;
-   shortcut=button.dataset.materialFilter;
-   if(shortcut==='all'){partSearchText.value='';partCategoryFilter.value='';partTypeFilter.value='';partBrandFilter.value='';}
-   else{partCategoryFilter.value='';partTypeFilter.value='';partBrandFilter.value='';}
-   filterChanged();
-  });
   rowsBox.addEventListener('click',event=>{
+   const editor=event.target.closest('button[data-material-price]');
+   if(editor){
+    const part=catalog(editor.dataset.materialPrice);
+    if(!part||practiceMode||form.elements.changeId?.value||currentOrder().internalTask||!can('pricing.view'))return;
+    const onReturn=({saved}={})=>{
+     if(!form.isConnected||$('#modal').hidden)return;
+     if(saved){refreshItems();scheduleDraft();}
+     [...rowsBox.querySelectorAll('[data-material-price]')].find(button=>button.dataset.materialPrice===part.id)?.focus({preventScroll:true});
+    };
+    const profileId=currentOrder().effectivePricing?.id;
+    try{
+     if(profileId&&can('pricing.profile.save'))openPricingProfileItem(profileId,part.id,{onReturn});
+     else if(!profileId&&can('catalog.update'))openMaterialDefaultPrice(part,{onReturn});
+    }catch(error){show(error.message,true);}
+    return;
+   }
    const button=event.target.closest('button[data-material-choice]');
    if(!button)return;
    // The selected result is the sole source of the submitted Catalog ID.
@@ -1195,7 +1216,7 @@ function initSignature(){const c=document.querySelector('.sign-canvas');if(!c)re
 function approveChange(changeId){if(!can('change.approve'))return;const w=wo(selectedWO),co=w.changes.find(c=>c.id===changeId);if(!co)return;modal('Approve change order',`<p><b>${esc(co.description)}</b></p>${co.lines.map(l=>`<div class="list-item">${esc(l.name)} × ${l.quantity} <b>${fmt(l.quantity*l.rate)}</b></div>`).join('')}<p class="lineTotal">Estimated ${fmt(co.estimatedTotal)}</p><div class="notice">BCI ELITE must procure parts within your timeline, which may increase shipping and office coordination costs. This is an elevated time-and-materials estimate, not a fixed price. Final charges may be lower or higher. Supporting receipts are available upon request with the final invoice.</div>`+f('signedBy','Approver full name',{required:true})+signFields(),x=>send('change.approve',{workorderId:w.id,changeId,...x}),'<p class="muted tiny">Drawn signature captured. The app records the technician account, but cannot independently verify the identity or authority of the signer.</p>');initSignature();}
 document.addEventListener('click',e=>{const target=e.target.closest('[data-nav],[data-project],[data-wo],[data-open],[data-change],[data-print],[data-client-portal]');if(!target)return;if(target.dataset.nav&&target.dataset.nav!==view&&!guardEstimateNavigation())return;if(target.dataset.nav&&visibleView(target.dataset.nav)){if(e.isTrusted&&target.matches('#nav .nav-item'))menuSounds.play();view=target.dataset.nav;selectedWO=null;selectedProject=null;selectedClientPortal=null;render();if(e.detail===0&&target.classList.contains('nav-item'))$('#nav').querySelector?.('[aria-current="page"]')?.focus({preventScroll:true});}if(target.dataset.clientPortal&&can('customers.view')&&customer(target.dataset.clientPortal)){selectedClientPortal=target.dataset.clientPortal;selectedWO=null;selectedProject=null;view='customers';render();}if(target.dataset.project&&can('projects.view')){selectedProject=target.dataset.project;selectedWO=null;view='projects';render();}if(target.dataset.wo&&can('workorders.view')){selectedWO=target.dataset.wo;view='workorders';render();}if(target.dataset.open)openForm(target.dataset.open,target.dataset.entryId);if(target.dataset.change)approveChange(target.dataset.change);if(target.dataset.print)window.print();});
 document.addEventListener('keydown',event=>{
- if(event.key==='Escape'&&!$('.bci-photo-viewer[open]')&&!$('#modal').hidden&&!$('#actionForm')?.dataset.saving&&!$('#catalogImport')?.dataset.saving)$('#modal').hidden=true;
+ if(event.key==='Escape'&&!$('dialog[open]')&&!$('.bci-photo-viewer[open]')&&!$('#modal').hidden&&!$('#actionForm')?.dataset.saving&&!$('#catalogImport')?.dataset.saving)$('#modal').hidden=true;
 });
 wireWorkorderActions(document);
 $('#closeModal').addEventListener('click',()=>{if(!$('#actionForm')?.dataset.saving&&!$('#catalogImport')?.dataset.saving)$('#modal').hidden=true;});

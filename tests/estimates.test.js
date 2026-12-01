@@ -8,7 +8,7 @@ test('accepted estimates convert once and keep the quoted amount',()=>{
  assert.equal(estimate.total,250);
  assert.throws(()=>applyAction(state,'estimate.convert',{id:estimate.id},actor),/acceptance/);
  applyAction(state,'estimate.accept',{id:estimate.id,revision:estimate.revision,acceptedBy:'Example Client',evidence:'Email approval'},actor);
- const project=applyAction(state,'estimate.convert',{id:estimate.id,po:'PO-42'},actor);
+ const project=applyAction(state,'estimate.convert',{id:estimate.id,abbreviation:'SAMPLE',po:'PO-42'},actor);
  assert.equal(project.po,'PO-42');
  assert.equal(project.estimateId,estimate.id);
  assert.equal(project.estimatedScope,estimate.scope);

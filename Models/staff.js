@@ -216,7 +216,7 @@ export function staffView(state,actor,visibleOrderIds,visibleProjectIds,metricsS
    info.workorders++;info.hours+=entries.reduce((sum,e)=>sum+(Number(e.quantity)||0),0);projects.set(project.id,info);
   }
   return entries.map(e=>({
-   id:e.id,date:e.date,quantity:e.quantity,startTime:e.startTime||null,endTime:e.endTime||null,type:e.type==='travel'?'travel':internal?'internal':'work',status,
+   id:e.id,date:e.date,quantity:e.quantity,startTime:e.startTime||null,endTime:e.endTime||null,type:e.type==='travel'?'travel':internal?'internal':'work',status:e.payrollExcluded?'Internal only · Not in payroll':status,
    workorderId:canLink?order.id:null,workorder:canLink?order.title:'Work order',
    projectId:canProject?project.id:null,project:canProject?project.name:null,
    note:e.description

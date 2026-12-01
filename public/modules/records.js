@@ -1,6 +1,7 @@
 // Shared record editor used by Customers, Projects, Work Orders, and Pricing.
 // Only allowlisted fields are sent; the server independently checks permissions,
 // record links, approval history, and concurrent edits.
+import {projectAbbreviationHint} from './work-order-label.js';
 import { data, me, can, esc, f, modal, send, render, show, view, openCatalogEditor, practiceMode } from '../app.js';
 const kinds={customers:'customer',projects:'project',workorders:'workorder',catalog:'catalog',inventory:'inventory'};
 const arrays={customer:'customers',project:'projects',workorder:'workorders',catalog:'catalog',inventory:'inventory'};
@@ -50,18 +51,21 @@ function showRows(){
   confirmDelete(kind,rows.filter(row=>ids.includes(row.id)));
  });
 }
-function editRecord(kind,row){
+export function editRecord(kind,row){
  if(!row||!editGrant(kind))return;
  if(kind==='catalog'){openCatalogEditor(row);return;}
  let fields='';
  if(kind==='customer')fields=f('name','Name',{required:true,value:row.name})+f('business','Business',{value:row.business})+
   f('email','Email',{type:'email',required:true,value:row.email})+f('financeEmail','Finance email',{type:'email',value:row.financeEmail})+
   f('phone','Phone',{required:true,value:row.phone})+f('address','Billing address',{required:true,textarea:true,value:row.address});
- if(kind==='project')fields=f('name','Project name',{required:true,value:row.name})+f('site','Jobsite',{required:true,value:row.site})+f('po','Client PO',{value:row.po});
+ if(kind==='project')fields=f('name','Project name',{required:true,value:row.name})+f('abbreviation','Project abbreviation',{value:row.abbreviation,hint:projectAbbreviationHint})+f('site','Jobsite',{required:true,value:row.site})+f('po','Client PO',{value:row.po});
  if(kind==='workorder')fields=f('title','Work order title',{required:true,value:row.title})+f('description','Scope',{required:true,textarea:true,value:row.description});
  if(kind==='contact')fields=f('name','Name',{required:true,value:row.name})+f('phone','Phone',{required:true,value:row.phone})+f('email','Email',{type:'email',value:row.email});
  if(!fields){show('Use Receive Parts or Warehouse → Edit, then select the part to adjust its count.',true);return;}
- modal('Edit '+kind,fields,values=>send(kind+'.update',{...values,id:row.id,customerId:row.customerId,expectedUpdatedAt:row.updatedAt??null}),
+ modal('Edit '+kind,fields,values=>{
+  if(kind==='project'&&!row.abbreviation&&!values.abbreviation?.trim())delete values.abbreviation;
+  return send(kind+'.update',{...values,id:row.id,customerId:row.customerId,expectedUpdatedAt:row.updatedAt??null});
+ },
   kind==='workorder'?'<p>Approved scope changes require a change order.</p>':'');
 }
 export function workorderDeleteButton(order){
