@@ -32,6 +32,7 @@ import {partCategory,partColor,partMeta,partSearch,photoThumbnail} from './modul
 import {materialBrand,materialFacets,materialHasIdentity,materialShortcuts,materialSignals,materialUnitLabel,rankMaterials} from './modules/material-picker.js';
 import { moneyPage } from './modules/money.js';
 import { reports } from './modules/reports.js';
+import {payrollDocument} from './modules/payroll-document.js';
 import { payrollPage } from './modules/payroll.js';
 import { catalogPage, wirePricingPage } from './modules/pricing.js';
 import { teamPage } from './modules/team.js';
@@ -567,7 +568,7 @@ function payrollExport(run){
  const url=URL.createObjectURL(new Blob([rows.map(row=>row.map(csvValue).join(',')).join('\r\n')],{type:'text/csv;charset=utf-8'}));
  const link=document.createElement('a');link.href=url;link.download='BCI-Payroll-'+run.end+'.csv';link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
-function printDocument(markup){
+function printDocument(markup,{payroll=false}={}){
  // Print from an independent document. The active work order never enters
  // the print context, even when the browser delays its print dialog.
  const preview=window.open('','_blank');
@@ -579,15 +580,24 @@ function printDocument(markup){
  stylesheet.rel='stylesheet';stylesheet.href=new URL('/app.css',window.location.href).href;
  const stylesReady=new Promise(resolve=>{stylesheet.onload=stylesheet.onerror=resolve;});
  document.head.append(stylesheet);
- document.title='BCI Operations · Print preview';
- document.body.className='document-print';
+ document.title=payroll?'BCI Operations · Approved payroll':'BCI Operations · Print preview';
+ document.body.className=payroll?'document-print payroll-print':'document-print';
  const toolbar=document.createElement('div');
  toolbar.className='print-preview-toolbar';
  const button=document.createElement('button');button.className='primary';button.textContent='Print / Save PDF';
  button.disabled=true;button.onclick=()=>preview.print();
  toolbar.append(button);
  const paper=document.createElement('section');paper.id='bciPrintDocument';paper.style.display='block';
- paper.innerHTML=(practiceMode?'<p class="practice-print">PRACTICE INVOICE · TRAINING ONLY</p>':'')+markup;
+ paper.innerHTML=(practiceMode?`<p class="practice-print">${payroll?'PRACTICE PAYROLL':'PRACTICE INVOICE'} · TRAINING ONLY</p>`:'')+markup;
+ if(payroll){
+  const supporting=paper.querySelector('.payroll-support');
+  if(supporting){
+   const label=document.createElement('label');label.className='payroll-summary-toggle';
+   const toggle=document.createElement('input');toggle.type='checkbox';toggle.checked=true;
+   toggle.onchange=()=>{supporting.hidden=!toggle.checked;};
+   label.append(toggle,' Include supporting entries');toolbar.append(label);
+  }
+ }
  document.body.append(toolbar,paper);
  Promise.all([stylesReady,...[...paper.querySelectorAll('img')].map(image=>image.decode().catch(()=>{}))]).then(()=>{button.disabled=false;});
 }
@@ -1339,9 +1349,7 @@ document.addEventListener('click',event=>{
  const run=(data.payrollRuns||[]).find(run=>run.id===(button.dataset.payrollCsv||button.dataset.payrollPrint));
  if(!run)return;
  if(button.dataset.payrollCsv){payrollExport(run);return;}
- printDocument(`<h1>BCI ELITE · Approved payroll</h1><p>${esc(run.start)} – ${esc(run.end)} · Pay date ${esc(run.payDate)} · Approved by ${esc(run.approvedBy)}</p>
- ${table(['Employee','Regular','Overtime','PTO','Sick','Holiday'],run.rows.map(row=>`<tr><td>${esc(row.employee)}</td>${['regular','overtime','pto','sick','holiday'].map(key=>'<td>'+hoursLabel(row[key])+'</td>').join('')}</tr>`))}
- <h2>Supporting entries</h2>${payrollDetail(run.entries)}`);
+ printDocument(payrollDocument(run,data.payrollNames||[]),{payroll:true});
 });
 
 document.addEventListener('submit',event=>{

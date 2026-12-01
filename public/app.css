@@ -783,3 +783,49 @@ button.fleet-mini:hover{border-color:var(--fleet-text);box-shadow:0 4px 16px #00
 }
 
 .brand-refresh{display:inline-grid;place-items:center;flex:none;border:0;padding:4px;background:transparent;border-radius:50%;cursor:pointer}.brand-refresh:focus-visible{outline:2px solid #ef8b34;outline-offset:2px}.brand-refresh:disabled{cursor:wait;opacity:.65}
+
+/* Payroll has its own compact Letter page; leave customer documents alone. */
+#bciPrintDocument .payroll-sheet { color:#182522; font:10pt/1.2 Arial,Helvetica,sans-serif }
+#bciPrintDocument .payroll-sheet h1 { font-size:17pt;letter-spacing:.15px;line-height:1.08 }
+#bciPrintDocument .payroll-sheet .payroll-period { margin:4px 0 7px;font-size:9pt;line-height:1.2;overflow-wrap:anywhere }
+#bciPrintDocument .payroll-sheet th,#bciPrintDocument .payroll-sheet td { padding:3px 5px;font-size:9pt;line-height:1.14;vertical-align:top;overflow-wrap:anywhere }
+#bciPrintDocument .payroll-sheet thead th { color:#204936;background:#eef3ef;letter-spacing:0;white-space:normal }
+#bciPrintDocument .payroll-summary { break-inside:avoid }
+#bciPrintDocument .payroll-totals tbody th { font-weight:normal;background:white;color:#182522;text-transform:none;letter-spacing:0 }
+#bciPrintDocument .payroll-totals th:not(:first-child),#bciPrintDocument .payroll-totals td,
+#bciPrintDocument .payroll-entry-table th:last-child,#bciPrintDocument .payroll-entry-table td:last-child { text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap }
+#bciPrintDocument .payroll-totals tfoot th,#bciPrintDocument .payroll-totals tfoot td { background:#eef3ef;border-top:1px solid #789087;color:#204936;font-weight:700 }
+#bciPrintDocument .payroll-support { margin-top:9px }
+#bciPrintDocument .payroll-entry-table { table-layout:fixed }
+#bciPrintDocument .payroll-entry-table th,#bciPrintDocument .payroll-entry-table td { padding:1.5px 4px;font-size:8.5pt;line-height:1.12 }
+#bciPrintDocument .payroll-entry-table thead .payroll-support-heading { padding:2px 4px 4px;font-size:10pt;text-align:left;background:white }
+#bciPrintDocument .payroll-support-heading small { font-size:8pt;font-weight:normal }
+#bciPrintDocument .payroll-support-period { float:right;text-transform:none }
+#bciPrintDocument .payroll-entry-date { width:13% }
+#bciPrintDocument .payroll-entry-name { width:30% }
+#bciPrintDocument .payroll-entry-type { width:17% }
+#bciPrintDocument .payroll-entry-hours { width:9% }
+#bciPrintDocument .payroll-entry-table td:first-child { white-space:nowrap }
+.payroll-summary-toggle { display:inline-flex;align-items:center;gap:.4rem;margin-left:.8rem;font-size:.9rem }
+.payroll-summary-toggle input { width:auto;margin:0 }
+@media screen {
+ body.payroll-print > #bciPrintDocument { padding:clamp(10px,2.4vw,23px); }
+}
+@media print {
+ @page bciPayroll { size:letter portrait;margin:.32in .35in }
+ :root:has(body.payroll-print) { background:#fff }
+ body.payroll-print { page:bciPayroll;margin:0;padding:0 }
+ body.payroll-print > #bciPrintDocument { margin:0;padding:0;width:auto;max-width:none }
+ #bciPrintDocument .payroll-sheet thead { display:table-header-group;break-inside:avoid }
+ #bciPrintDocument .payroll-sheet tr { page-break-inside:avoid;break-inside:avoid }
+}
+@media screen and (max-width:450px) {
+ #bciPrintDocument .payroll-sheet th,#bciPrintDocument .payroll-sheet td { padding-inline:2px;font-size:8pt }
+ #bciPrintDocument .payroll-entry-date { width:18% }
+ #bciPrintDocument .payroll-entry-hours { width:12% }
+}
+@media print {
+ #bciPrintDocument .payroll-totals th,#bciPrintDocument .payroll-totals td { padding-block:2px }
+ #bciPrintDocument .payroll-entry-table th,#bciPrintDocument .payroll-entry-table td { padding-block:.65px;line-height:1.06 }
+ #bciPrintDocument .payroll-entry-table thead .payroll-support-heading { padding-block:1.5px 3px }
+}

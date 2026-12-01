@@ -1,3 +1,7 @@
+# 0.10.22 — Compact payroll printout
+
+Accountant totals first. Optional supporting rows use a compact Letter layout with short work-order labels and no journal narrative. No changes to payroll calculations or approved records.
+
 # 0.10.21 — Profile time and payroll corrections
 
 - The BCI logo refreshes live data without leaving the current view.

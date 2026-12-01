@@ -84,7 +84,21 @@ export function visibleState(current,role,permissions) {
  if(has('reports.view')&&!has('pricing.view')&&!has('inventory.view')&&!has('workorders.view'))
   state.catalog=state.catalog.map(item=>({id:item.id,name:item.name,type:item.type}));
  delete state.payrollReopened;
+ delete state.payrollNames;
  if(!has('payroll.view'))delete state.payrollRuns;
+ else {
+  // Printable names only, for identities already visible in approved payroll snapshots.
+  const norm=value=>String(value??'').trim().toLowerCase();
+  const used=new Set((state.payrollRuns||[]).flatMap(run=>[run.approvedBy,
+   ...(run.rows||[]).flatMap(row=>[row.key,row.employee]),
+   ...(run.entries||[]).flatMap(row=>[row.employeeEmail,row.tech])]).map(norm).filter(value=>value.includes('@')));
+  const people=new Map();
+  for(const person of [...(current.users||[]),...(current.staffProfiles||[])]){
+   const email=norm(person.email),name=String(person.name??'').trim();
+   if(used.has(email)&&name&&!name.includes('@'))people.set(email,name);
+  }
+  state.payrollNames=[...people].map(([email,name])=>({email,name}));
+ }
  delete state.staffProfiles;delete state.staffLeave;delete state.businessManager;delete state.technicianJobCosts;
  delete state.payrollOther;delete state.activeClocks;delete state.clockDefaults;
  if(!has('finance.view')||!has('invoices.view'))delete state.projectInvoices;
