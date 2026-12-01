@@ -12,7 +12,7 @@ test('authenticated work-order import previews, writes to the journal, preserves
  const dir=await mkdtemp(join(tmpdir(),'bci-hours-http-')), file=join(dir,'state.json');
  const state=seed(), order=state.workorders[0], email='admin-test@example.invalid';
  state.users=[{email,name:'Test Employee',role:'office',active:true}];
- Object.assign(order,{internalTask:true,status:'released',approvedAt:'2026-01-01'});
+ Object.assign(order,{status:'released',approvedAt:'2026-01-01'});
  const run={id:'already-paid',start:'2026-01-01',end:'2026-01-14',approvedAt:'2026-01-15',paidAt:'2026-01-16',rows:[],entries:[]};
  state.payrollRuns=[run];
  await writeFile(file,JSON.stringify(state));
@@ -37,10 +37,11 @@ test('authenticated work-order import previews, writes to the journal, preserves
   const stored=JSON.parse(await readFile(file));
   assert.deepEqual(stored.payrollRuns,[run]);
   assert.equal(stored.workorders[0].entries.length,2);
+  assert.ok(stored.workorders[0].entries.every(x=>x.internalCostOnly));
   assert.deepEqual(stored.workorders[0].entries.map(x=>[x.name,x.employeeEmail,x.cost,x.rate]),
    [['App Development',email,42,0],['App Testing',email,42,0]]);
   assert.equal(stored.catalog.filter(x=>x.id.startsWith('bci-app-')).length,2);
-  assert.equal((await fetch(base+'/api/health').then(r=>r.json())).release,'0.10.23');
+  assert.equal((await fetch(base+'/api/health').then(r=>r.json())).release,'0.10.24');
   for(const asset of ['work-hours-import','full-refresh']){
    const r=await fetch(base+'/modules/'+asset+'.js');assert.equal(r.status,200);assert.match(r.headers.get('cache-control'),/no-store/);
   }

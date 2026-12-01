@@ -1,5 +1,4 @@
 import {createHash,randomUUID} from 'node:crypto';
-import {internalOrder} from './project-workflow.js';
 import {employeeKey,payrollEntries,validDate} from './payroll.js';
 import {staffName} from './staff.js';
 
@@ -21,9 +20,9 @@ const label=value=>String(value??'').trim().replace(/\s+/g,' ').toLowerCase();
 export function planWorkHours(state,data,actor,now=new Date()){
  if(actor?.role!=='admin'||!workHoursGrants.every(key=>actor.permissions?.includes(key))||state.meta?.permissionPreview)throw Error('Payroll administrator work-order access required.');
  const order=state.workorders.find(row=>row.id===data.workorderId);
- if(!order||!internalOrder(state,order)||!order.approvedAt||order.closeout||order.invoice||closed.has(order.status)||
+ if(!order||!order.approvedAt||order.closeout||order.invoice||closed.has(order.status)||
    (state.projectInvoices||[]).some(invoice=>invoice.orders?.some(row=>row.id===order.id||row.workorderId===order.id)))
-  throw Error('Use a released, open internal work order that has not been invoiced.');
+  throw Error('Use a released, open work order that has not been invoiced.');
  const doc=data.file;
  if(!fields(doc,['format','batchId','employeeEmail','basis','entries'])||doc.format!=='bci-work-hours-v1'||
    typeof doc.batchId!=='string'||!safeKey.test(doc.batchId)||!['estimate','actual'].includes(doc.basis)||
@@ -126,7 +125,7 @@ export function applyWorkHours(state,data,actor,now=new Date()){
  for(const row of rows){
   const service=services.get(row.activity).record;
   order.entries.push({id:randomUUID(),at,date:row.date,startTime:null,endTime:null,type:'labor',catalogId:service.id,name:service.name,
-   quantity:row.minutes/60,unit:service.unit,cost:service.cost,rate:0,changeId:null,tech:staffName(state,email),
+   quantity:row.minutes/60,unit:service.unit,cost:service.cost,rate:0,internalCostOnly:true,changeId:null,tech:staffName(state,email),
    employeeEmail:email,createdBy:actor.email,description:row.note,payrollExcluded:row.payrollDisposition!=='open',
    hoursImport:{batchId,rowId:row.id,employeeEmail:email,signature:row.signature,basis:summary.basis,payrollDisposition:row.payrollDisposition}});
  }

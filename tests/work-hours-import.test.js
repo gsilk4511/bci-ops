@@ -59,7 +59,7 @@ test('verified actual time feeds open payroll only; later reopening does not con
  assert.equal(order.entries[0].payrollExcluded,true);
  assert.throws(()=>applyAction(state,'entry.update',{workorderId:order.id,entryId:order.entries[0].id},admin),/original audit record/);
 });
-test('stale locks, incompatible existing rates, malformed dates/rows, missing permission and non-internal orders fail closed',()=>{
+test('stale locks, incompatible existing rates, malformed dates/rows, missing permission and closed orders fail closed',()=>{
  const {state,order,data}=fixture();
  assert.throws(()=>authorizePermission('entry.importHoursApply','tech',workHoursGrants),/administrator/);
  assert.throws(()=>planWorkHours(state,data,{...admin,permissions:workHoursGrants},now),/Catalog create/);
@@ -78,6 +78,35 @@ test('stale locks, incompatible existing rates, malformed dates/rows, missing pe
  assert.throws(()=>planWorkHours(state,bad,admin,now),/over 24 hours/);
  state.catalog.push({id:'custom',name:'App Development',type:'labor',unit:'hr',price:22,cost:22});
  assert.throws(()=>planWorkHours(state,data,admin,now),/will not overwrite/);
- order.internalTask=false;
- assert.throws(()=>planWorkHours(state,data,admin,now),/open internal work order/);
+ order.closeout={reviewedAt:now.toISOString()};
+ assert.throws(()=>planWorkHours(state,data,admin,now),/open work order/);
+});
+
+test('cost-only hours on a regular order do not enter customer journal or invoice even if a price is set accidentally',async()=>{
+ const {state,order,data}=fixture();
+ const {printJournalEntries}=await import('../public/modules/work-order-journal.js');
+ delete order.internalTask;
+ const {summary}=planWorkHours(state,data,admin,now);
+ assert.equal(applyWorkHours(state,{...data,fingerprint:summary.fingerprint,confirmation:'IMPORT'},admin,now).added,2);
+ assert.ok(order.entries.every(e=>e.internalCostOnly&&e.rate===0));
+ order.entries[0].rate=999;
+ assert.equal(invoiceFor(state,order).total,0);
+ assert.equal(invoiceFor(state,order).directCost,52.50);
+ order.entries.push({id:'normal',type:'labor',name:'Job labor',date:'2026-11-30',catalogId:'cat_3',unit:'hr',quantity:2,rate:95,cost:34,description:'Client work'});
+ assert.deepEqual(printJournalEntries(order).map(row=>row.id),['normal']);
+ order.closeout={reviewedAt:now.toISOString(),originalEntries:structuredClone(order.entries)};
+ assert.deepEqual(printJournalEntries(order).map(row=>row.id),['normal']);
+ assert.equal(invoiceFor(state,order).total,190);
+ assert.equal(invoiceFor(state,order).directCost,120.50);
+ const invoice=applyAction(state,'invoice.group',{workorderIds:[order.id],number:'T-1',layout:'itemized'},admin);
+ assert.deepEqual(invoice.orders[0].entries.map(row=>[row.id,row.rate,row.description]),[['normal',95,'Client work']]);
+ assert.equal(order.entries.length,3);
+});
+
+test('file-provided rate and sell price are rejected',()=>{
+ const {state,data}=fixture();
+ for(const field of ['rate','sellPrice','cost']){
+  const changed=structuredClone(data);changed.file.entries[0][field]=99;
+  assert.throws(()=>planWorkHours(state,changed,admin,now));
+ }
 });

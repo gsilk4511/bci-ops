@@ -2,7 +2,7 @@ import {rememberRefresh,consumeRefresh} from './modules/full-refresh.js';
 import {spendClockPage,wireMarketFeed} from './modules/spend-clock.js';
 import './modules/tactile-buttons.js';
 import {bindMenuSounds} from './modules/menu-sounds.js';
-import {entryCharge} from './modules/work-entry-charge.js';
+import {entryCharge,isInternalCostOnly} from './modules/work-entry-charge.js';
 import {travelEntryFields,bindTravelEntryFields,travelEntryPayload} from './modules/travel-entry-fields.js';
 import {permissionPrerequisitePlan,dependentPermissionRemovals} from './modules/permission-prerequisites.js';
 import {testPermissionsView} from './modules/permission-preview.js';
@@ -217,7 +217,7 @@ function setupClock(w){
  return modal('Clock in',f('catalogId','Labor type',{required:true,value:defaults?.catalogId,select:[['','Choose labor'],...choose(data.catalog.filter(item=>item.type==='labor'))]}),
   values=>send('clock.in',{...values,workorderId:w.id}),'<p>Time is recorded under your signed-in profile.</p>');
 }
-function customerLaborSummary(w){const by=new Map();for(const e of w.entries.filter(e=>e.type==='labor')){const key=e.catalogId;let g=by.get(key);if(!g){g={name:e.name,qty:0,amount:0,start:e.date,end:e.date};by.set(key,g);}g.qty+=Number(e.quantity);g.amount+=Number(e.quantity)*Number(e.rate);if(e.date<g.start)g.start=e.date;if(e.date>g.end)g.end=e.date;}return [...by.values()].map(g=>`<div class="list-item"><span>${esc(g.name)} · ${g.qty.toFixed(2)} labor hours<div class="tiny muted">${esc(g.start)} to ${esc(g.end)}</div></span><b>${fmt(g.amount)}</b></div>`).join('')||'<div class="muted tiny">No labor entries yet</div>';}
+function customerLaborSummary(w){const by=new Map();for(const e of w.entries.filter(e=>e.type==='labor'&&!isInternalCostOnly(e))){const key=e.catalogId;let g=by.get(key);if(!g){g={name:e.name,qty:0,amount:0,start:e.date,end:e.date};by.set(key,g);}g.qty+=Number(e.quantity);g.amount+=Number(e.quantity)*Number(e.rate);if(e.date<g.start)g.start=e.date;if(e.date>g.end)g.end=e.date;}return [...by.values()].map(g=>`<div class="list-item"><span>${esc(g.name)} · ${g.qty.toFixed(2)} labor hours<div class="tiny muted">${esc(g.start)} to ${esc(g.end)}</div></span><b>${fmt(g.amount)}</b></div>`).join('')||'<div class="muted tiny">No labor entries yet</div>';}
 function openCatalogImport(){
  if(practiceMode){show('Catalog imports are not available in Practice Mode',true);return;}
  const node=$('#modal');
@@ -636,12 +636,12 @@ function openProjectInvoice(w,billingStage='progress'){
   return {customer:payer.business||payer.name,address:payer.address,project:projectRecord.name,projectNumber:projectRecord.number,po:projectRecord.po,
    layout:form.elements.layout.value,number:form.elements.number.value,depositCredit,notes:Object.fromEntries(draftNotes),
    orders:orders.map(order=>({id:order.id,title:order.title,crew:order.crewSummary||[],
-     entries:order.entries.filter(e=>!e.sharedTravel).map(e=>({...e,description:draftNotes.get(e.id)??e.description}))}))};
+     entries:order.entries.filter(e=>!e.sharedTravel&&!isInternalCostOnly(e)).map(e=>({...e,description:draftNotes.get(e.id)??e.description}))}))};
  }
  function updateNotes(){
   const details=$('#invoiceNotes');
   details.innerHTML=form.elements.layout.value==='itemized'?'<details><summary>Edit customer-facing descriptions</summary>'+
-   selected().flatMap(order=>order.entries.filter(entry=>!entry.sharedTravel)).map(e=>`<label class="field">${esc(e.date)} · ${esc(e.name)}
+   selected().flatMap(order=>order.entries.filter(entry=>!entry.sharedTravel&&!isInternalCostOnly(entry))).map(e=>`<label class="field">${esc(e.date)} · ${esc(e.name)}
      <textarea data-invoice-note="${esc(e.id)}" maxlength="1000">${esc(draftNotes.get(e.id)??e.description)}</textarea></label>`).join('')+'</details>':'';
  }
  form.addEventListener('change',event=>{if(['invoiceOrder','layout'].includes(event.target.name))updateNotes();});
@@ -1155,7 +1155,7 @@ function openForm(kind,entryId){if(formPermissions[kind]&&!can(formPermissions[k
   const p=project(w.projectId), payer=customer(p?.customerId);
   return printDocument(invoiceDocument({customer:billingName(payer),address:payer?.address,
    project:p?.name,projectNumber:p?.number,po:p?.po,number:w.invoice?.number,layout:'totals',
-   orders:[{title:w.title,entries:w.entries.filter(entry=>!entry.sharedTravel),crew:[]}]}));
+   orders:[{title:w.title,entries:w.entries.filter(entry=>!entry.sharedTravel&&!isInternalCostOnly(entry)),crew:[]}]}));
  }
  case 'invoice':return modal('Record manually entered QuickBooks invoice',f('number','QuickBooks invoice number',{required:true}),x=>send('invoice.record',{...x,workorderId:w.id}),'<div class="notice">First enter three summary lines (Time, Materials, Travel) in QuickBooks and attach your detailed BCI PDF. There is no QuickBooks API integration.</div>');
  case 'payment': {

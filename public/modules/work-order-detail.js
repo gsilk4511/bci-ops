@@ -24,7 +24,7 @@ function journalEntries(order) {
     <div><dt>Qty</dt><dd>${esc(qty)} ${esc(entry.unit)}</dd></div>
     <div><dt>Charge</dt><dd>${fmt(entryCharge(entry))}${entry.sharedTravel?' <small>Shared travel</small>':isTripCharge(entry)?' <small>Base trip</small>':''}</dd></div>
    </dl>
-   <div class="field-journal-work">${esc(entry.name)}${entry.hoursImport?'<small class="muted"> · '+(entry.hoursImport.payrollDisposition==='locked-addendum'?'Locked payroll addendum':entry.payrollExcluded?'Estimated · Not in payroll':'Imported hours')+'</small>':''}</div>
+   <div class="field-journal-work">${esc(entry.name)}${entry.hoursImport?'<small class="muted"> · '+(entry.hoursImport.payrollDisposition==='locked-addendum'?'Internal cost only · Locked payroll addendum':entry.payrollExcluded?'Internal cost only · Estimated, not in payroll':'Internal cost only · Imported hours')+'</small>':''}</div>
    ${note ? `<div class="ticket-text field-journal-note">${esc(note)}</div>` : ''}
    ${canEditJournalNote(order,entry)?`<button class="secondary small no-print" data-open="entry-note" data-entry-id="${esc(entry.id)}">Edit notes</button>`:''}
    ${workEntryControls(order,entry)}

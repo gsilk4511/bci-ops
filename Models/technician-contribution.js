@@ -1,3 +1,4 @@
+import {isInternalCostOnly} from '../public/modules/work-entry-charge.js';
 import {attributedEmail} from './time-attribution.js';
 import {internalOrder} from './project-workflow.js';
 import {contributionPayroll} from './contribution-payroll.js';
@@ -97,7 +98,7 @@ export function technicianContribution(state,identity,options){
   // A material or travel entry alone is not participation; never match on display name.
   if(!email||order.billingHidden||internalOrder(state,order)||!finalized(order.invoice,withCosts))continue;
   const entries=Array.isArray(order.entries)?order.entries:[];
-  if(!entries.some(entry=>entry.type==='labor'&&trustedEmail(attributedEmail(entry))===email))continue;
+  if(!entries.some(entry=>!isInternalCostOnly(entry)&&entry.type==='labor'&&trustedEmail(attributedEmail(entry))===email))continue;
   const group=order.invoice.groupId;
   const orderTime=withCosts?recordedTime(order.invoice.sentAt):null;
   if(withCosts&&Number.isFinite(orderTime)&&!inYear(orderTime))continue;
@@ -111,8 +112,8 @@ export function technicianContribution(state,identity,options){
     linkedOrders.has(order.id)||!order.closeout?.reviewedAt||!Array.isArray(original)){
     coverage.unsupportedLegacyOrders++;coverage.excludedOrders++;continue;
    }
-   const currentLabor=entries.filter(line=>line.type==='labor');
-   const originalLabor=original.filter(line=>line.type==='labor');
+   const currentLabor=entries.filter(line=>!isInternalCostOnly(line)&&line.type==='labor');
+   const originalLabor=original.filter(line=>!isInternalCostOnly(line)&&line.type==='labor');
    const laborIndex=indexUnique(currentLabor,line=>line.id);
    const frozenIndex=indexUnique(originalLabor,line=>line.id);
    const keys=['id','type','quantity','rate','unit','catalogId','date','startTime','endTime'];
@@ -215,7 +216,7 @@ export function technicianContribution(state,identity,options){
 
 // Staff projection from the current work ledger, not the invoice or payment ledger.
 // Leave the older invoice-only calculator intact for historical use.
-export const ownLiveLabor=(line,email)=>line.type==='labor'&&trustedEmail(attributedEmail(line))===email;
+export const ownLiveLabor=(line,email)=>!isInternalCostOnly(line)&&line.type==='labor'&&trustedEmail(attributedEmail(line))===email;
 export const possibleLiveDay=(day,year,today)=>!validDay(day)||(day.startsWith(year+'-')&&day<=today);
 export function liveTechnicianContribution(state,identity,options={}){
  const email=trustedEmail(identity);

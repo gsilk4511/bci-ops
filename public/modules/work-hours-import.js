@@ -3,7 +3,7 @@ import {testPermissionsView} from './permission-preview.js';
 
 const grants=['workorders.view','entry.add','staff.manage','payroll.view','payroll.approve'];
 const allowed=()=>me?.role==='admin'&&!practiceMode&&!testPermissionsView()&&grants.every(can);
-const eligible=order=>Boolean(order?.internalTask&&order.approvedAt&&!order.closeout&&!order.invoice&&
+const eligible=order=>Boolean(order?.approvedAt&&!order.closeout&&!order.invoice&&
  !['awaiting-signoff','ready-for-review','reviewed','invoiced','paid','completed','closed'].includes(order.status));
 export function importHoursButton(order){
  return allowed()&&eligible(order)?'<button type="button" class="secondary small" data-hours-import="'+esc(order.id)+'">Import Work Hours</button>':'';
@@ -32,7 +32,7 @@ function open(order){
    if(!reviewed||values.confirmation!=='IMPORT')throw Error('Preview the file and type IMPORT first.');
    await send('entry.importHoursApply',{...reviewed.payload,fingerprint:reviewed.result.fingerprint,confirmation:values.confirmation});
   },
-  '<p>Activity-tagged files choose App Development or App Testing automatically.</p><p>Import into <strong>'+esc(order.title)+'</strong>. Client charge is $0. Locked payroll stays unchanged; those hours appear on this work order as an addendum. Estimates never feed payroll.</p>');
+  '<p>Activity-tagged files choose App Development or App Testing automatically.</p><p>Import into <strong>'+esc(order.title)+'</strong>. Import adds internal cost only. These rows are excluded from client invoices and printouts. Locked payroll stays unchanged; those hours appear on this work order as an addendum. Estimates never feed payroll.</p>');
  const form=document.querySelector('#actionForm');
  const picker=form.elements.hoursFile, service=form.elements.catalogId, confirmation=form.elements.confirmation;
  const previewButton=form.querySelector('[data-hours-preview]'), apply=form.querySelector('button[type=submit]');

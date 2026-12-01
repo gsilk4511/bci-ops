@@ -1,3 +1,7 @@
+# 0.10.24 — Cost-only import on regular work orders
+
+- Import Work Hours now works from Actions on released, open work orders without creating a separate internal record. Imported labor contributes only internal cost and stays off client documents. Existing payroll locks and duplicate protection are unchanged.
+
 # 0.10.23 — Faster work orders, pricing, payroll preview and work-hours import
 
 - Full-page logo refresh, collapsed phone work-order rows, and project abbreviation labels like `26-042 : BETA : WO1`.

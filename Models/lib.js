@@ -1,5 +1,5 @@
 import {projectAbbreviation} from '../public/modules/work-order-label.js';
-import {DEFAULT_TRIP_CHARGE,entryCharge} from '../public/modules/work-entry-charge.js';
+import {DEFAULT_TRIP_CHARGE,entryCharge,isInternalCostOnly} from '../public/modules/work-entry-charge.js';
 import {calendarAction} from './calendar.js';
 import {saveDashboardLayout} from './dashboard-layouts.js';
 import {attributedEmail} from './time-attribution.js';
@@ -159,7 +159,7 @@ export function moneyStats(state) {
 // Untimed duration entries remain available in the raw work journal and total labor hours.
 export function crewSummary(entries) {
   const groups=new Map();
-  for(const e of entries)if(e.type==='labor' && e.startTime && e.endTime){
+  for(const e of entries)if(!isInternalCostOnly(e)&&e.type==='labor' && e.startTime && e.endTime){
     const key=`${e.date}|${e.catalogId}`;
     if(!groups.has(key))groups.set(key,[]);
     const minutes=t=>Number(t.slice(0,2))*60+Number(t.slice(3));
@@ -571,7 +571,7 @@ export function applyAction(state, action, data={}, actor={email:'system'}) {
       const snapshot={id:id('invoice'),number,layout:data.layout,sentAt,projectId:project.id,billingStage,depositCredit:money(Object.values(allocations).reduce((s,v)=>s+v,0)),customer:customer.business||customer.name,
         address:customer.address,project:project.name,projectNumber:project.number,po:project.po,
         orders:orders.map(w=>({id:w.id,title:w.title,crew:crewSummary(w.entries),
-          entries:w.entries.filter(e=>!e.sharedTravel).map(e=>({id:e.id,type:e.type,date:e.date,name:e.name,catalogId:e.catalogId,unit:e.unit,quantity:e.quantity,
+          entries:w.entries.filter(e=>!e.sharedTravel&&!isInternalCostOnly(e)).map(e=>({id:e.id,type:e.type,date:e.date,name:e.name,catalogId:e.catalogId,unit:e.unit,quantity:e.quantity,
             startTime:e.startTime,endTime:e.endTime,rate:e.rate,...(e.travelBilling?{travelBilling:e.travelBilling}:{}),description:String(data.notes?.[e.id]??e.description??'').trim().slice(0,1000)}))}))};
       (state.projectInvoices??=[]).push(snapshot);
       for(const w of orders){

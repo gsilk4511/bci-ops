@@ -1,11 +1,11 @@
-import {entryCharge,isTripCharge} from './work-entry-charge.js';
+import {entryCharge,isTripCharge,isInternalCostOnly} from './work-entry-charge.js';
 // Owns the invoice document presentation.
 // Shared state is imported as live bindings from the application shell.
 // Write actions still pass through the shared permission-checked API.
 import { customer, detail, esc, fmt, hoursLabel, project, roundMoney, table } from '../app.js';
 
 export function invoiceDocument(invoice){
- const entries=invoice.orders.flatMap(order=>order.entries);
+ const entries=invoice.orders.flatMap(order=>order.entries).filter(entry=>!isInternalCostOnly(entry));
  const totals={labor:0,material:0,travel:0};
  for(const e of entries)totals[e.type]+=entryCharge(e);
  const itemized=type=>table(['Description','Quantity','Rate','Amount'],entries.filter(e=>!type||e.type===type).map(e=>
