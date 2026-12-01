@@ -16,7 +16,7 @@ import { savePricing } from './pricing-profiles.js';
 import { handleRecordAction, handleContactEdit } from './records.js';
 import { createHash } from 'node:crypto';
 import { clientPricingChoices, serviceCategories, pricingNumber, partRule, orderRate, repriceOpenOrders } from './pricing.js';
-import { addOtherTime, approvePayroll, markPayrollPaid, checkTimeEntry, validDate, timeMinutes, employeeKey } from './payroll.js';
+import { approvePayroll, markPayrollPaid, reopenPayroll, checkTimeEntry, validDate, timeMinutes, employeeKey } from './payroll.js';
 import { normalizeProfileAccess } from './permissions.js';
 export const money = (n) => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
 const now = () => new Date().toISOString();
@@ -536,7 +536,8 @@ export function applyAction(state, action, data={}, actor={email:'system'}) {
       state.activeClocks=clocks.filter(c=>c.id!==clock.id);
       event(state,action,wo.id,clock.tech);break;
     }
-    case 'payroll.other': result=addOtherTime(state,data,actor);break;
+    case 'payroll.other': throw Error('Add shop time or leave from My Time & Profile.');
+    case 'payroll.reopen': result=reopenPayroll(state,data,actor);break;
     case 'payroll.approve': result=approvePayroll(state,data,actor);break;
     case 'payroll.markPaid': result=markPayrollPaid(state,data,actor);break;
     case 'workorder.close': {

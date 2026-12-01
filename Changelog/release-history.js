@@ -3,7 +3,7 @@
 const section = (title, ...items) => ({title, items});
 const release = (version, title, summary, ...sections) => ({version, title, summary, sections});
 const releaseDates={
- '0.10.20':'2026-11-28','0.10.19':'2026-11-28','0.10.18':'2026-11-28','0.10.17':'2026-11-28','0.10.16':'2026-11-28','0.10.15':'2026-11-27','0.10.14':'2026-11-27',
+ '0.10.21':'2026-11-30','0.10.20':'2026-11-28','0.10.19':'2026-11-28','0.10.18':'2026-11-28','0.10.17':'2026-11-28','0.10.16':'2026-11-28','0.10.15':'2026-11-27','0.10.14':'2026-11-27',
  '0.10.13':'2026-11-27','0.10.12':'2026-11-26','0.10.11':'2026-11-26','0.10.10':'2026-11-26',
  '0.10.9':'2026-11-26','0.10.8':'2026-11-26','0.10.7':'2026-11-26','0.10.6':'2026-11-26',
  '0.10.5':'2026-11-26','0.10.4':'2026-11-26','0.10.3':'2026-11-26','0.10.2':'2026-11-26',
@@ -82,6 +82,7 @@ Object.assign(releaseDates, {
 });
 // Owner time modeled from the release timeline; no previously reported total used.
 const developmentMinutes={
+ "0.10.21": 0,
  "0.10.20": 0,
  "0.10.19": 0,
  "0.10.18": 20,
@@ -173,6 +174,9 @@ const developmentMinutes={
  "Pilot": 185
 };
 export const releases = [
+ release('0.10.21','Profile time and payroll corrections','Refresh from the logo, enter time from profiles, and reopen unpaid payroll for corrections.',
+  section('Staff','From My Time & Profile, request vacation, sick time or holidays and log nonbillable shop time. Administrators can record time from an active employee’s profile.'),
+  section('Payroll','Administrators can reopen unpaid and unsubmitted periods with confirmation and a reason. The prior approval remains in audit history. Paid periods stay locked. The reconciliation destination includes eligible deployment admins with an active Team account.')),
  release('0.10.20','A little Christmas cheer','Evergreen trim, gold bells and an occasional short flurry in the app shell.',
   section('Workspace','Seasonal trim follows the Eastern calendar from Thanksgiving through December 31. Brief snow respects reduced motion and clears while forms or dialogs are active. No new sound, database migration, or account changes.')),
  release('0.10.19','Guided Estimates workspace','Start with drawings or a site walkthrough, then price mixed trade scopes and sign the reviewed agreement.',

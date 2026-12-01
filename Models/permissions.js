@@ -29,7 +29,7 @@ export const permissionGroups = {
     'database.payroll':'Inspect approved payroll'
   },
   'My Time and staff profiles': {'staff.view':'View My Time and profile','staff.profile':'Customize own staff profile',
-    'staff.leave':'Request vacation or sick time','staff.internal':'Create internal work orders',
+    'staff.leave':'Request vacation, sick time or holiday, and log shop time','staff.internal':'Create internal work orders',
     'staff.manage':'Administer staff profiles, wages and profit share','staff.leaveReview':'Review staff leave'},
   'Vehicles': {'vehicles.view':'View fleet profiles and service history','vehicles.manage':'Manage fleet profiles and service history'},
   'Business Manager': {'businessManager.view':'View fleet maintenance and bill tracker','businessManager.manage':'Manage fleet maintenance and bill tracker'},
@@ -246,6 +246,15 @@ const aliases={
 };
 export function authorizePermission(action,role,permissions,data) {
  if(!role)throw Error('App access required');
+ if(action==='payroll.other')throw Error('Add shop time or leave from My Time & Profile.');
+ if(action==='staff.timeForEmployee'){
+  if(role!=='admin'||!['staff.view','staff.manage'].every(key=>permissions.includes(key)))throw Error('Staff administrator access required');
+  return;
+ }
+ if(action==='payroll.reopen'){
+  if(role!=='admin'||!['payroll.view','payroll.approve'].every(key=>permissions.includes(key)))throw Error('Payroll administrator access required');
+  return;
+ }
  if(action==='entry.addForEmployee'){
   if(role!=='admin'||!['workorders.view','entry.add','staff.manage'].every(key=>permissions.includes(key)))throw Error('Employer work-order entry access required');
   return;

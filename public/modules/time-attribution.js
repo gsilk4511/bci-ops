@@ -1,9 +1,19 @@
 import {data,me,f,modal,esc,table,send,show} from '../app.js';
 export function openTimeAttribution(){
  if(me?.role!=='admin')return;
- const active=Object.entries(data.teamAccess||{}).filter(([_,record])=>record.role&&!record.protectedAdmin).map(([email])=>{
-  const row=(data.users||[]).find(user=>user.email.toLowerCase()===email.toLowerCase());
-  return [email,(row?.name?row.name+' · ':'')+email];
+ const employeeKey=email=>String(email||'').trim().toLowerCase();
+ const activeEmployees=new Map();
+ // A destination needs an active employee record, even for deployment admins.
+ for(const user of data.users||[]){
+  if(user.active===false)continue;
+  const key=employeeKey(user.email);
+  if(!activeEmployees.has(key))activeEmployees.set(key,[]);
+  activeEmployees.get(key).push(user);
+ }
+ const active=Object.entries(data.teamAccess||{}).flatMap(([email,access])=>{
+  const [employee,duplicate]=activeEmployees.get(employeeKey(email))||[];
+  if(!access.role||!employee||duplicate||!['tech','office','admin'].includes(employee.role))return [];
+  return [[email,(employee.name?employee.name+' · ':'')+email]];
  });
  const fields=f('mode','Legacy value type',{select:[['label','Exact historical name (no linked email)'],['email','Exact legacy email']],required:true})+
   f('source','Exact value as shown in Payroll',{required:true,placeholder:'Example: Simon'})+

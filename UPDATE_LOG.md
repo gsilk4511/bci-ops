@@ -1,3 +1,10 @@
+# 0.10.21 — Profile time and payroll corrections
+
+- The BCI logo refreshes live data without leaving the current view.
+- My Time & Profile is the entry point for Holiday, Vacation / PTO, Sick and Shop / office hours. Employee leave requests retain approval; shop time records directly as nonbillable time. Authorized administrators can record approved leave or shop time from an active employee’s profile. Task-specific internal work orders remain available.
+- Payroll administrators can reopen approved, unpaid and unsubmitted periods with a reason and typed confirmation. The previous approval is preserved privately and excludes itself from active exports; paid periods stay locked.
+- Includes the payroll reconciliation destination hotfix for eligible active Team administrators. See docs/RELEASE-01021.md.
+
 # 0.10.20 — A little Christmas cheer
 
 - The workspace header gets pine, berries and gold bells, with a brief, silent flurry every few minutes. Decorations turn off automatically outside Thanksgiving through December 31 (Eastern time).

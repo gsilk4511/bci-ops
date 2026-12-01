@@ -83,6 +83,7 @@ export function visibleState(current,role,permissions) {
  if(!has('pricing.view')&&!has('inventory.view')&&!has('estimates.view')&&(!has('workorders.view')||!has('entry.add')))delete state.catalogFitReferences;
  if(has('reports.view')&&!has('pricing.view')&&!has('inventory.view')&&!has('workorders.view'))
   state.catalog=state.catalog.map(item=>({id:item.id,name:item.name,type:item.type}));
+ delete state.payrollReopened;
  if(!has('payroll.view'))delete state.payrollRuns;
  delete state.staffProfiles;delete state.staffLeave;delete state.businessManager;delete state.technicianJobCosts;
  delete state.payrollOther;delete state.activeClocks;delete state.clockDefaults;

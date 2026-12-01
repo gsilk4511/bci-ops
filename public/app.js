@@ -12,7 +12,7 @@ import {assignmentLink} from './modules/record-assignments.js';
 import {canEditJournalNote,receiptPicker,receiptPayload} from './modules/work-entry.js';
 import {clientPortal,readyForProgress} from './modules/project-billing.js';
 import {wireProfileWeather} from './modules/profile-weather.js';
-import {staffPage} from './modules/staff.js';
+import {staffPage,refreshDirectoryProfile} from './modules/staff.js';
 import {calendarPage,calendarBackButton,restoreCalendarScroll,clearCalendar} from './modules/calendar.js';
 import {fleetPage,selectFleetVehicle} from './modules/fleet.js';
 import {workOrderDocument} from './modules/work-order-document.js';
@@ -97,7 +97,7 @@ const viewPermissions={fleet:'vehicles.view',staff:'staff.view',estimates:'estim
 const visibleView=id=>id==='invoices'?!practiceMode&&can('invoices.view')&&can('finance.view')&&can('workorders.view'):practiceMode&&!['training','customers','projects','workorders'].includes(id)?false:id==='calendar'?['projects.view','workorders.view','staff.view','vehicles.view','dashboard.view'].some(can):id==='spend-clock'?me?.role==='admin'&&!isTestDocument:id==='trash'?me?.role==='admin':['team','changelog'].includes(id)?me?.role==='admin':can(viewPermissions[id]);
 
 const formPermissions={customer:'customer.create',contact:'contact.create',project:'project.create','new-project':'project.create','project-contact':'project.contact','clock-setup':'clock.in',
- workorder:'workorder.create',approve:'workorder.approve',change:'change.create','log-time':'entry.add','log-materials':'entry.add','client-markup':'pricing.client','project-rate':'pricing.project','other-time':'payroll.other','project-invoice':'invoice.group',
+ workorder:'workorder.create',approve:'workorder.approve',change:'change.create','log-time':'entry.add','log-materials':'entry.add','client-markup':'pricing.client','project-rate':'pricing.project','project-invoice':'invoice.group',
  'entry-note':'entry.update','workorder-print':'workorders.view','project-invoice-print':'invoices.view','legacy-print':'invoices.view',
  close:'workorder.close',review:'workorder.review','warehouse-receive':'inventory.receive',
  'warehouse-item':'catalog.create',service:'catalog.create',invoice:'invoice.record',payment:'invoice.pay',catalog:'catalog.create',reserve:'settings.reserve'};
@@ -804,9 +804,27 @@ async function send(action,payload){
   const result=await practiceRequest(action,payload);
   await reload();show('Saved in practice');return result;
  }
- const r=await fetch('/api/action',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,data:payload})});const j=await r.json();if(!r.ok||!j.ok){if(r.status===401||r.status===403)await refreshAccess();throw Error(j.error||'Could not save');}if(action==='timeAttribution.apply')payrollDraft=null;try{await reload();show('Saved');}catch{show('Saved. Refresh the page to see the update.',true);}return j.result;}
+ const r=await fetch('/api/action',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,data:payload})});const j=await r.json();if(!r.ok||!j.ok){if(r.status===401||r.status===403)await refreshAccess();throw Error(j.error||'Could not save');}if(['timeAttribution.apply','payroll.reopen'].includes(action))payrollDraft=null;try{await reload();show('Saved');}catch{show('Saved. Refresh the page to see the update.',true);}return j.result;}
 const f=(name,label,opts={})=>`<div class="field"><label for="f_${name}">${esc(label)}</label>${opts.select?`<select id="f_${name}" name="${name}" ${opts.hint?`aria-describedby="hint_${name}"`:''} ${opts.required?'required':''}>${opts.select.map(([val,txt])=>`<option value="${esc(val)}" ${val===opts.value?'selected':''}>${esc(txt)}</option>`).join('')}</select>`:opts.textarea?`<textarea id="f_${name}" name="${name}" ${opts.hint?`aria-describedby="hint_${name}"`:''} ${opts.required?'required':''} placeholder="${esc(opts.placeholder||'')}">${esc(opts.value||'')}</textarea>`:`<input id="f_${name}" name="${name}" ${opts.hint?`aria-describedby="hint_${name}"`:''} type="${opts.type||'text'}" ${opts.required?'required':''} ${opts.min!=null?`min="${opts.min}"`:''} ${opts.step?`step="${opts.step}"`:''} value="${esc(opts.value||'')}" placeholder="${esc(opts.placeholder||'')}">`}${opts.hint?`<small class="inlinehint" id="hint_${name}">${esc(opts.hint)}</small>`:''}</div>`;
 const choose=arr=>arr.map(x=>[x.id,x.name]);
+document.querySelector('#refreshApp')?.addEventListener('click',async event=>{
+ const button=event.currentTarget;
+ if(button.disabled||!guardEstimateNavigation())return;
+ if(document.querySelector('#modal:not([hidden])')){
+  show('Close or save the open form before refreshing.',true);return;
+ }
+ if(view==='payroll'&&payrollDraft&&window.confirm&&!window.confirm('Refresh Payroll and discard the current review draft?'))return;
+ button.disabled=true;button.setAttribute('aria-busy','true');
+ try{
+  if(view==='payroll')payrollDraft=null;
+  await reload();
+  if(me){
+   if(view==='staff')await refreshDirectoryProfile();
+   show('Refreshed');
+  }
+ }catch{show('Could not refresh. Check your connection and try again.',true);}
+ finally{button.disabled=false;button.removeAttribute('aria-busy');}
+});
 function modal(title,contents,action,pre=''){
  const node=$('#modal');
  node.querySelector('.modal-box')?.classList.remove('estimate-editor');
@@ -1094,9 +1112,6 @@ function openForm(kind,entryId){if(formPermissions[kind]&&!can(formPermissions[k
  }
  case 'log-materials':return openWorkEntry(w,true);
  case 'close':return modal('Submit completed work order','',()=>send('workorder.close',{workorderId:w.id}),'<div class="notice green">A snapshot of every entry and signed change will be preserved for review.</div>');
- case 'other-time':return modal('Log shop time or leave',f('employeeEmail','Employee Team sign-in email',{type:'email',required:true,hint:'Use the account’s sign-in email so the hours appear on the right staff profile.'})+f('date','Date',{type:'date',required:true,value:today()})+
-  f('type','Category',{select:[['shop','Shop / non-job work'],['pto','PTO'],['sick','Sick'],['holiday','Holiday']]})+
-  f('quantity','Hours',{type:'number',min:0.01,step:'0.01',required:true})+f('description','Notes'),x=>send('payroll.other',x));
  case 'workorder-print':return w&&can('workorders.view')?printDocument(workOrderDocument(w)):undefined;
  case 'project-invoice':return can('invoice.group')&&w?openProjectInvoice(w):undefined;
  case 'project-invoice-print': {

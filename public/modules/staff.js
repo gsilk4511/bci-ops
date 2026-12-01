@@ -70,7 +70,8 @@ let directoryViewer='';
 function accountDirectoryKey(){return [me?.email,me?.role,me?.accessRevision,can('staff.manage'),practiceMode].join('|');}
 function employeeDetail(summary){
  const name=summary.profile?.displayName||'Team member';
- const heading=head(name,'Team directory','Employee profile',action('directory-back','← Back to Team Directory'));
+ const heading=head(name,'Team directory','Employee profile',action('directory-back','← Back to Team Directory')+
+  (summary.canRecordTime&&me?.role==='admin'&&can('staff.manage')?action('employee-time','+ Add Time for Employee'):''));
  let privateInfo='';
  if(summary.profile?.email&&me?.role==='admin'&&can('staff.manage')){
   const profile=summary.profile, wages=summary.hourlyWages||[];
@@ -133,8 +134,8 @@ export function staffPage() {
  const admin=Array.isArray(staff.staffProfiles);
  const rateYear=contributionYear(staff);
  const totals=Object.fromEntries(Object.keys(categories).map(type=>[type,[...entries,...leave.filter(row=>row.status==='Approved')].filter(e=>e.type===type).reduce((sum,e)=>sum+e.quantity,0)]));
- const heading=head('My Time & Profile','Staff','Review your work orders, record time off, or start a new internal task.',
-  (can('staff.leave')?action('leave','+ Add Time Off'):'')+(staff.internalAvailable&&can('staff.internal')?action('internal','+ New Internal Work Order'):''));
+ const heading=head('My Time & Profile','Staff','Review your work orders, record leave or shop time, or start a new internal task.',
+  (can('staff.leave')?action('leave','+ Add Time Off or Shop Time'):'')+(staff.internalAvailable&&can('staff.internal')?action('internal','+ New Internal Work Order'):''));
  const content=`<section class="panel"><h2>My profile</h2>
    ${profileCard(profile)}
    <p class="bci-staff-private"><strong>Only visible to you and authorized admins:</strong> ${esc(profile.contactEmail||'')} · Pay scale: ${esc(profile.payScale||'Not set')} · Vacation: ${number(profile.vacationHours)} h · Sick: ${number(profile.sickHours)} h</p>
@@ -235,9 +236,13 @@ document.addEventListener('click',event=>{
    const row=staff.staffProfiles?.find(item=>item.email===id);
    if(row&&can('staff.manage'))openCompensationProfile(row,contributionYear(staff),profileFields(row,true));break;
   }
-  case 'leave': if(can('staff.leave'))modal('Add time off',f('type','Type',{select:[['vacation','Vacation'],['sick','Sick time'],['holiday','Holiday']]})+
-   f('date','Date',{type:'date',required:true,value:today()})+f('quantity','Hours',{type:'number',required:true,min:'0.01',step:'0.01'}),
-   values=>send('staff.leave',values));break;
+  case 'leave': if(can('staff.leave'))openProfileTime(null);break;
+  case 'employee-time': {
+   const selected=directoryState;
+   if(!practiceMode&&me?.role==='admin'&&can('staff.manage')&&selected?.summary?.canRecordTime&&button.closest('#staffDirectoryDetail'))
+    openProfileTime(selected);
+   break;
+  }
   case 'review': if(can('staff.leaveReview')&&staff.requests?.some(row=>row.id===id))modal('Review time off',
    f('decision','Decision',{required:true,select:[['','Select a decision'],['approve','Approve and record for payroll'],['decline','Decline']]}),
    values=>send('staff.leaveReview',{...values,id}));break;
@@ -247,3 +252,29 @@ document.addEventListener('click',event=>{
    '<p>Randy Bevins · BCI ELITE ADMIN · Nonbillable</p>');break;
  }
 });
+
+export async function refreshDirectoryProfile(){
+ const selected=directoryState, viewer=directoryViewer;
+ if(!selected||practiceMode||!document.querySelector('#staffDirectoryDetail'))return;
+ const response=await fetch('/api/staff-directory/'+encodeURIComponent(selected.id),{cache:'no-store'});
+ if(!response.ok)throw Error('Could not refresh this employee profile.');
+ const summary=await response.json();
+ if(directoryState!==selected||viewer!==accountDirectoryKey()||!document.querySelector('#staffDirectoryDetail'))return;
+ selected.summary=summary;render();
+}
+function openProfileTime(selected){
+ const target=selected?.summary?.profile;
+ modal(target?'Add time for '+target.displayName:'Add time off or shop time',
+  f('type','Time category',{required:true,select:[['','Select a category'],['holiday','Holiday'],['vacation','Vacation / PTO'],['sick','Sick time'],['shop','Shop / office time']]})+
+  f('date','Date',{type:'date',required:true,value:today()})+f('quantity','Hours',{type:'number',required:true,min:'0.01',step:'0.01'})+
+  f('description','Notes',{textarea:true,hint:'Required for shop or office work. Use an internal work order when you need to track a specific task, and do not enter the same hours twice.'}),
+  async values=>{
+   if(values.type==='shop'&&!values.description.trim())throw Error('Describe the shop or office work.');
+   if(target){
+    await send('staff.timeForEmployee',{...values,employeeEmail:target.email});
+    try{await refreshDirectoryProfile();}catch{show('Saved. Refresh to see the updated employee profile.',true);}
+   }else await send('staff.leave',values);
+  },
+  target?'<p>Leave you record here is approved and goes straight to payroll. Vacation and sick time use the employee’s available balances.</p>':
+   '<p>Holiday, vacation and sick time go to an administrator for approval. Shop and office time are recorded directly as nonbillable payroll hours.</p>');
+}

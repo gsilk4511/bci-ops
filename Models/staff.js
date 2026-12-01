@@ -149,6 +149,7 @@ export function staffDirectoryDetail(state,actor,id,scoped){
  const {profile,weeklyTime,time,projects,leave,overview,contribution}=staffView(state,subject,orderIds,projectIds,scoped);
  const wage=profileAt(state,email);
  return {profile,weeklyTime,time,projects,leave,overview,contribution,
+  canRecordTime:actor.role==='admin'&&has(actor,'staff.manage')&&activeTimeTarget(state,email),
   hourlyWages:verifiedWageHistory(wage),profitShareByYear:profileProfitShare(wage)};
 }
 function delegatedTargets(state,actor){
@@ -161,6 +162,10 @@ function delegatedTargets(state,actor){
 function internalChoice(state) {
  const rows=(state.projects||[]).filter(project=>isInternalProject(state,project));
  return rows.length===1?rows[0]:null;
+}
+function activeTimeTarget(state,email){
+ const matches=(state.users||[]).filter(user=>staffKey(user.email)===email);
+ return matches.length===1&&matches[0].active!==false&&['tech','office','admin'].includes(matches[0].role);
 }
 function staffTarget(state,actor,input) {
  const target=staffKey(input);
@@ -217,10 +222,10 @@ export function staffView(state,actor,visibleOrderIds,visibleProjectIds,metricsS
    note:e.description
   }));
  });
- for(const entry of state.payrollOther||[])if((entry.deletedWorkorderId||entry.employeeAttribution&&entry.type==='shop')&&own(entry)){
+ for(const entry of state.payrollOther||[])if((entry.deletedWorkorderId||entry.type==='shop')&&own(entry)){
   if(entry.deletedWorkorderId)ordersWorked.add(entry.deletedWorkorderId);
-  time.push({id:entry.id,date:entry.date,quantity:entry.quantity,type:entry.type==='travel'?'travel':entry.internalTask?'internal':'work',
-   status:entry.deletedWorkorderId?'Archived — payroll review':'Other payroll time',workorderId:null,workorder:has(actor,'workorders.view')&&!visibleOrderIds?entry.job:'Archived work order',note:entry.description});
+  time.push({id:entry.id,date:entry.date,quantity:entry.quantity,type:entry.type==='travel'?'travel':entry.type==='shop'?'internal':entry.internalTask?'internal':'work',
+   status:entry.deletedWorkorderId?'Archived — payroll review':'Other payroll time',workorderId:null,workorder:entry.deletedWorkorderId?(has(actor,'workorders.view')&&!visibleOrderIds?entry.job:'Archived work order'):'Shop / office',note:entry.description});
  }
  const admin=actor.role==='admin'&&has(actor,'staff.manage');
  const {weeklyTime,contribution}=staffMetrics(state,actor,metricsState,year,visibleProjectIds);
@@ -234,7 +239,13 @@ export function staffView(state,actor,visibleOrderIds,visibleProjectIds,metricsS
 
 export function staffAction(state,action,data,actor, createOrder) {
  const email=staffKey(actor?.email);
- if (!email || !has(actor,'staff.view') || !has(actor,action)) throw Error('Staff permission required');
+ const grant=action==='staff.timeForEmployee'?'staff.manage':action;
+ if (!email || !has(actor,'staff.view') || !has(actor,grant)) throw Error('Staff permission required');
+ if(action==='staff.timeForEmployee'){
+  const target=staffKey(data.employeeEmail);
+  if(actor.role!=='admin'||!activeTimeTarget(state,target))throw Error('Choose an active employee as an administrator.');
+  return recordProfileTime(state,data,actor,target,true);
+ }
  if(action==='staff.profile'){
   const displayName=clean(data.displayName,100),bio=clean(data.bio,1200);
   if(!displayName)throw Error('Enter a display name');
@@ -270,35 +281,16 @@ export function staffAction(state,action,data,actor, createOrder) {
   const stored=Object.assign(ensureProfile(state,target),changes);
   return {id:target,...safeProfile(state,target),profitShareByYear:profileProfitShare(stored),hourlyWages:verifiedWageHistory(stored)};
  }
- if (action==='staff.leave') {
-  const date=validDate(data.date);
-  const category=data.type;
-  if (!['vacation','sick','holiday'].includes(category)) throw Error('Select vacation, sick time, or holiday');
-  const quantity=hours(data.quantity,'leave hours',24);
-  if (quantity<=0) throw Error('Enter leave hours greater than zero');
-  if ((state.payrollRuns||[]).some(run=>date>=run.start&&date<=run.end)) throw Error('This pay period is finalized. Ask payroll to make the correction.');
-  const records=state.staffLeave||[];
-  const sameDay=records.filter(row=>row.email===email&&row.date===date&&row.status!=='Declined');
-  if (sameDay.some(row=>row.type===category&&row.quantity===quantity)) throw Error('An identical leave request already exists');
-  if (sameDay.reduce((sum,row)=>sum+row.quantity,quantity)>24) throw Error('Leave requests cannot exceed 24 hours on the same day');
-  const row={id:randomUUID(),email,date,type:category,quantity,status:'Pending',createdAt:new Date().toISOString()};
-  (state.staffLeave??=[]).push(row);return row;
+ if (action==='staff.leave'){
+  if(Object.hasOwn(data,'employeeEmail')||Object.hasOwn(data,'email'))throw Error('Use your own profile to enter your time.');
+  return recordProfileTime(state,data,actor,email,false);
  }
  if (action==='staff.leaveReview') {
   if (actor.role!=='admin'||!has(actor,'staff.manage')) throw Error('Admin access required');
   const row=(state.staffLeave||[]).find(item=>item.id===data.id);
   if (!row||row.status!=='Pending') throw Error('This leave request has already been reviewed or does not exist');
   if (!['approve','decline'].includes(data.decision)) throw Error('Choose a review decision');
-  if (data.decision==='approve') {
-   const profile=profileAt(state,row.email);
-   const holiday=row.type==='holiday';
-   const bucket=row.type==='sick'?'sickHours':'vacationHours';
-   if(!holiday&&(!profile||profile[bucket]<row.quantity))throw Error('Insufficient available leave balance');
-   const entry=addOtherTime(state,{tech:staffName(state,row.email),date:row.date,type:holiday?'holiday':row.type==='sick'?'sick':'pto',
-    quantity:row.quantity,description:holiday?'Approved staff holiday':'Approved staff leave'},actor,{approvedLeaveEmail:row.email});
-   row.payrollEntryId=entry.id;
-   if(!holiday)profile[bucket]=Math.round((profile[bucket]-row.quantity)*100)/100;
-  }
+  if (data.decision==='approve') recordApprovedLeave(state,row,actor);
   Object.assign(row,{status:data.decision==='approve'?'Approved':'Declined',reviewedAt:new Date().toISOString(),reviewedBy:email});
   return row;
  }
@@ -317,4 +309,43 @@ export function staffAction(state,action,data,actor, createOrder) {
   return order;
  }
  throw Error('Unknown staff action');
+}
+
+function recordApprovedLeave(state,row,actor){
+ const profile=profileAt(state,row.email), holiday=row.type==='holiday';
+ const bucket=row.type==='sick'?'sickHours':'vacationHours';
+ if(!holiday&&(!profile||!Number.isFinite(profile[bucket])||profile[bucket]<row.quantity))throw Error('Insufficient available leave balance');
+ const entry=addOtherTime(state,{tech:staffName(state,row.email),date:row.date,type:holiday?'holiday':row.type==='sick'?'sick':'pto',
+  quantity:row.quantity,description:row.note||(holiday?'Approved staff holiday':'Approved staff leave')},actor,{approvedLeaveEmail:row.email});
+ row.payrollEntryId=entry.id;
+ if(!holiday)profile[bucket]=Math.round((profile[bucket]-row.quantity)*100)/100;
+}
+function recordProfileTime(state,data,actor,email,admin){
+ const date=validDate(data.date), category=data.type, quantity=hours(data.quantity,'hours',24), note=clean(data.description,1000);
+ if(!['vacation','sick','holiday','shop'].includes(category))throw Error('Select vacation, sick time, holiday, or shop / office time');
+ if(quantity<=0)throw Error('Enter hours greater than zero');
+ if((state.payrollRuns||[]).some(run=>date>=run.start&&date<=run.end))throw Error('This pay period is already approved. Ask payroll to make the correction.');
+ if(category==='shop'){
+  if(!note)throw Error('Describe the shop or office work.');
+  if((state.payrollOther||[]).some(row=>row.type==='shop'&&staffKey(attributedEmail(row))===email&&row.date===date&&row.quantity===quantity&&row.description===note))
+   throw Error('Identical shop time already exists for this employee and date.');
+  return addOtherTime(state,{type:'shop',date,quantity,description:note,employeeEmail:email},actor);
+ }
+ const records=state.staffLeave||[], sameDay=records.filter(row=>row.email===email&&row.date===date&&row.status!=='Declined');
+ const existing=sameDay.find(row=>row.type===category&&row.quantity===quantity);
+ if(existing){
+  if(!admin||existing.status!=='Pending')throw Error('An identical leave request already exists');
+  recordApprovedLeave(state,existing,actor);
+  Object.assign(existing,{status:'Approved',reviewedAt:new Date().toISOString(),reviewedBy:actor.email});
+  return existing;
+ }
+ if(sameDay.reduce((sum,row)=>sum+row.quantity,quantity)>24)throw Error('Leave requests cannot exceed 24 hours on the same day');
+ const row={id:randomUUID(),email,date,type:category,quantity,status:'Pending',createdAt:new Date().toISOString(),createdBy:actor.email,...(note?{note}:{})};
+ if(admin){
+  if(sameDay.some(item=>item.status==='Pending'&&item.type===category))throw Error('Review the existing pending request for this date before recording different hours.');
+  recordApprovedLeave(state,row,actor);
+  Object.assign(row,{status:'Approved',reviewedAt:new Date().toISOString(),reviewedBy:actor.email});
+ }
+ (state.staffLeave??=[]).push(row);
+ return row;
 }

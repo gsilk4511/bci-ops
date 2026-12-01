@@ -103,7 +103,8 @@ export function payrollPreview(state,start,end){
     row.worked=Math.round((row.work+row.travel+row.shop)*100)/100;
     return row;
   });
-  const revision=createHash('sha256').update(JSON.stringify(entries)).digest('hex');
+  const reopened=(state.payrollReopened||[]).filter(run=>run.start<=end&&start<=run.end).map(run=>run.id);
+  const revision=createHash('sha256').update(JSON.stringify([entries,reopened])).digest('hex');
   return {start,end,rows,entries,revision,issues:[...new Set(issues)]};
 }
 export function approvePayroll(state,data,actor){
@@ -135,4 +136,20 @@ export function markPayrollPaid(state,data,actor,now=new Date()){
   run.paidBy=actor.email;
   (state.events??=[]).unshift({id:randomUUID(),at:run.paidAt,action:'payroll.markPaid',reference:run.id,detail:'Confirmed by '+actor.email});
   return {id:run.id,paidAt:run.paidAt};
+}
+
+// Retain the original approval privately; only active snapshots lock time or feed exports.
+export function reopenPayroll(state,data,actor,now=new Date()){
+ if(actor?.role!=='admin'||!['payroll.view','payroll.approve'].every(grant=>actor.permissions?.includes(grant)))throw Error('Payroll administrator access required');
+ const runs=state.payrollRuns||[], index=runs.findIndex(row=>row.id===data.id), run=runs[index];
+ if(!run?.approvedAt||!Array.isArray(run.entries))throw Error('This approved pay period is no longer available.');
+ if(run.paidAt)throw Error('This payroll has been confirmed paid and cannot be reopened. Use a payroll adjustment.');
+ if(data.confirmation!=='REOPEN'||data.unpaid!=='unpaid')throw Error('Confirm payroll has not been submitted or paid outside BCI Operations, then type REOPEN.');
+ const reason=typeof data.reason==='string'?data.reason.trim():'';
+ if(!reason||reason.length>500)throw Error('Enter a correction reason (up to 500 characters).');
+ const reopenedAt=now.toISOString();
+ (state.payrollReopened??=[]).push({...run,reopenedAt,reopenedBy:actor.email,reopenReason:reason});
+ runs.splice(index,1);
+ (state.events??=[]).unshift({id:randomUUID(),at:reopenedAt,action:'payroll.reopen',reference:run.id,detail:'Reopened '+run.start+' through '+run.end+' by '+actor.email});
+ return {id:run.id,start:run.start,end:run.end};
 }

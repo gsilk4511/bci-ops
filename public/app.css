@@ -781,3 +781,5 @@ button.fleet-mini:hover{border-color:var(--fleet-text);box-shadow:0 4px 16px #00
  .ew-agreement-scope {break-inside:auto}
  .ew-agreement .invoice-accent {print-color-adjust:exact}
 }
+
+.brand-refresh{display:inline-grid;place-items:center;flex:none;border:0;padding:4px;background:transparent;border-radius:50%;cursor:pointer}.brand-refresh:focus-visible{outline:2px solid #ef8b34;outline-offset:2px}.brand-refresh:disabled{cursor:wait;opacity:.65}

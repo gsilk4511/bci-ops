@@ -129,6 +129,39 @@ test('staff profile, private fields, and avatar are separated through authentica
   const adminTime=(await (await req('/api/state',admin)).json()).staff;
   assert.equal(adminTime.time.filter(row=>row.id===entry.result.id).length,0);
 
+  const postTime = async (actor,action,data)=>{
+   const res=await fetch('http://'+address+'/api/action',{method:'POST',headers:{'cf-access-jwt-assertion':token(actor),'content-type':'application/json'},body:JSON.stringify({action,data})});
+   const body=await res.json();
+   return {status:res.status,...body};
+  };
+  const date='2026-11-22',shop={date,type:'shop',quantity:2,description:'Cleaned bench'};
+  assert.match(await (await req('/',admin)).text(),/id="refreshApp"/);
+  assert.equal(employerProfile.canRecordTime,true);
+  assert.notEqual((await postTime(office,'staff.leave',{...shop,employeeEmail:tech})).status,200);
+  assert.notEqual((await postTime(office,'staff.timeForEmployee',{...shop,employeeEmail:tech})).status,200);
+  assert.notEqual((await postTime(admin,'payroll.other',{...shop,employeeEmail:office})).status,200);
+  assert.equal((await postTime(office,'staff.leave',shop)).status,200);
+  const preview=await postTime(admin,'payroll.preview',{start:date,end:date});
+  assert.equal(preview.status,200,JSON.stringify(preview));
+  const overtime=Object.fromEntries(preview.result.rows.map(row=>[row.key,0]));
+  const locked=await postTime(admin,'payroll.approve',{start:date,end:date,payDate:date,revision:preview.result.revision,overtime});
+  assert.equal(locked.status,200,JSON.stringify(locked));
+  const reopen={id:locked.result.id,confirmation:'REOPEN',unpaid:'unpaid',reason:'Add omitted holiday'};
+  assert.notEqual((await postTime(office,'payroll.reopen',reopen)).status,200);
+  const reopened=await postTime(admin,'payroll.reopen',reopen);
+  assert.equal(reopened.status,200,JSON.stringify(reopened));
+  const holiday=await postTime(admin,'staff.timeForEmployee',{employeeEmail:office,date,type:'holiday',quantity:8});
+  assert.equal(holiday.status,200,JSON.stringify(holiday));
+  const corrected=await postTime(admin,'payroll.preview',{start:date,end:date});
+  const row=corrected.result.rows.find(row=>row.key===office);
+  assert.deepEqual([row.shop,row.holiday],[2,8]);
+  const stateAfter=await (await req('/api/state',admin)).json();
+  assert.ok(!stateAfter.payrollRuns.some(row=>row.id===locked.result.id));
+  assert.equal(stateAfter.payrollReopened,undefined);
+  const reopenedDetails=await (await req(profilePath,admin)).json();
+  assert.ok(reopenedDetails.leave.some(row=>row.id===holiday.result.id&&row.status==='Approved'));
+
+
  }finally{
   if(server.exitCode===null){server.kill();await once(server,'exit');}
   await rm(dir,{recursive:true,force:true});
