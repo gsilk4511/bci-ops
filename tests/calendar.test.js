@@ -1,11 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {applyAction,seed} from '../Models/lib.js';
-import {calendarView} from '../Models/calendar.js';
+import {calendarView,calendarDocument} from '../Models/calendar.js';
 import {scopeState} from '../Models/record-scope.js';
 import {effectivePermissions,authorizePermission} from '../Models/permissions.js';
 import {visibleState} from '../Models/visibility.js';
 import {vehiclesAction,vehiclesView} from '../Models/vehicles.js';
+import {appointmentDays} from '../public/modules/calendar-repeat.js';
 import {daySpan,easternInstant,monthShift,outlookCompose,scheduleIcs} from '../public/modules/calendar-time.js';
 
 const owner='owner@example.invalid', worker='worker@example.invalid';
@@ -24,7 +25,7 @@ const sample=()=>{
 };
 const put=(state,id='wo_demo',more={})=>applyAction(state,'workorder.schedule',{workorderId:id,revision:0,due:'2026-12-08',crew:[worker],visits,...more},admin);
 const plan=(state,start='2026-12-02',due='2026-12-21',revision=0)=>applyAction(state,'project.schedule',{projectId:'project_demo',start,due,revision},admin);
-const appointment=(state,more={})=>applyAction(state,'calendar.appointment',{revision:0,date,start:'13:00',end:'15:00',crew:[],title:'Private Client',location:'Private Address',...more},admin);
+const appointment=(state,more={})=>applyAction(state,'calendar.appointment',{revision:0,date,start:'13:00',end:'15:00',crew:[],eventType:'business',title:'Private Client',location:'Private Address',...more},admin);
 const view=(state,actor=admin)=>calendarView(state,scopeState(state,actor),actor,vehiclesView(state,actor));
 
 test('project dates book no crew, non-consecutive work order days and out-of-plan visits survive persistence',()=>{
@@ -106,4 +107,41 @@ test('export is valid UTC snapshot and Outlook handoff is a separate encoded dra
  assert.equal(href.searchParams.get('startdt'),'2026-12-01T13:00:00.000Z');
  assert.equal(href.searchParams.get('body'),'&lt;Friendly&gt;<br>Thanks');
  assert.doesNotMatch(href.href,/private/);
+});
+
+test('appointment type validation, monthly anchoring, Eastern time, and recurrence conflicts on later days',()=>{
+ const state=sample();
+ assert.throws(()=>appointment(state,{eventType:undefined}),/Select an event type/);
+ assert.throws(()=>appointment(state,{eventType:'__proto__'}),/Select an event type/);
+ assert.throws(()=>appointment(state,{frequency:'weekly',until:date}),/end date/);
+ const booked=appointment(state,{eventType:'training',notes:'Bring a laptop.',frequency:'weekly',until:'2027-01-01',crew:[worker]});
+ const [row]=view(state,tech).appointments;
+ assert.equal(row.id,booked.id);
+ assert.equal(row.eventType,'training');assert.equal(row.notes,'Bring a laptop.');
+ assert.deepEqual(appointmentDays(row,{start:'2026-12-06',end:'2026-12-24'}),['2026-12-08','2026-12-15','2026-12-22']);
+ assert.throws(()=>put(state,'wo_demo',{visits:[{date:'2026-12-22',start:'14:00',end:'15:00'}]}),/conflict on 2026-12-22/);
+ put(state,'wo_demo',{visits:[{date:'2027-01-05',start:'14:00',end:'15:00'}]});
+ assert.throws(()=>appointment(state,{date:'2027-01-04',frequency:'daily',until:'2027-01-12',crew:[worker]}),/conflict on 2027-01-05/);
+ assert.deepEqual(appointmentDays({date:'2028-01-31',repeat:{frequency:'monthly',until:'2028-04-30'}}),['2028-01-31','2028-02-29','2028-03-31','2028-04-30']);
+ assert.deepEqual(appointmentDays({date:'2026-12-04',repeat:{frequency:'weekdays',until:'2026-12-07'}}),['2026-12-04','2026-12-07']);
+ assert.throws(()=>appointment(state,{date:'2026-03-01',start:'02:30',end:'03:30',frequency:'weekly',until:'2026-03-15'}),/daylight/);
+});
+
+test('legacy appointments default to Business Appointment and private attachment bytes are scoped and excluded from calendar payload',()=>{
+ const state=sample();
+ state.calendarWorkspace={orders:[],projects:[],appointments:[{id:'legacy',date,start:'10:00',end:'11:00',title:'Legacy',crew:[],revision:1,shared:false}]};
+ assert.equal(view(state).appointments[0].eventType,'business');
+ assert.equal(view(state).appointments[0].repeat.frequency,'none');
+ const content='data:application/pdf;base64,'+Buffer.from('%PDF-1.7\n%%EOF').toString('base64');
+ const {id}=appointment(state,{notes:'Sensitive internal note',files:[{name:'Brief.pdf',content}]});
+ assert.throws(()=>appointment(state,{files:[{name:'bad.pdf',content:'data:application/pdf;base64,SGVsbG8='}]}),/Invalid file/);
+ const saved=view(state).appointments.find(row=>row.id===id), file=saved.files[0];
+ assert.equal(file.name,'Brief.pdf');assert.equal(file.content,undefined);
+ assert.equal(calendarDocument(state,tech,id,file.id),undefined);
+ assert.doesNotMatch(JSON.stringify(view(state,tech)),/Sensitive internal|Brief\.pdf/);
+ assert.equal(calendarDocument(state,admin,id,file.id).bytes.toString(),'%PDF-1.7\n%%EOF');
+ appointment(state,{id,revision:1,crew:[worker]});
+ assert.ok(calendarDocument(state,tech,id,file.id));
+ appointment(state,{id,revision:2,crew:[worker],removeFiles:[file.id]});
+ assert.equal(calendarDocument(state,admin,id,file.id),undefined);
 });

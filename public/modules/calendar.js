@@ -1,8 +1,11 @@
 import {can,data,esc,head,me,practiceMode,render,send,view} from '../app.js';
 import {calendarToday,dayShift,daySpan,monthShift,easternInstant,outlookCompose,scheduleIcs} from './calendar-time.js';
 
+import {appointmentDays,appointmentTypes,appointmentFrequencies} from './calendar-repeat.js';
+
+const appointmentTypeLabel=row=>appointmentTypes[row.eventType]||appointmentTypes.business;
 const modes={overview:'Overview',combined:'Combined',projects:'Projects',workorders:'Work Orders',crew:'Crew Timeline',mine:'My Schedule'};
-const types={project:'Projects','project-due':'Project deadlines',workorder:'Work orders','workorder-due':'Work order deadlines',leave:'Staff days off',vehicle:'Vehicle bookings','vehicle-reminder':'Vehicle reminders',appointment:'Business appointments'};
+const types={project:'Projects','project-due':'Project deadlines',workorder:'Work orders','workorder-due':'Work order deadlines',leave:'Staff days off',vehicle:'Vehicle bookings','vehicle-reminder':'Vehicle reminders',appointment:'Appointments (all types)'};
 const ranges={'1':'1 Day','3':'3 Days','5':'5 Days','month':'1 Month','quarter':'3 Months'};
 const short=new Intl.DateTimeFormat('en-US',{timeZone:'UTC',weekday:'short',day:'numeric',month:'short'});
 const monthFmt=new Intl.DateTimeFormat('en-US',{timeZone:'UTC',month:'long',year:'numeric'});
@@ -18,12 +21,13 @@ const timeRange=(start,end)=>[timeText(start),timeText(end)].filter(Boolean).joi
 const get=()=>data?.calendar;
 const w=()=>typeof window==='undefined'?null:window;
 const today=()=>calendarToday();
-let state,back,activeDialog;
+let state,back,activeDialog,appointmentPreview;
 function calendarState(){
  if(!state)state={mode:w()?.matchMedia?.('(max-width: 700px)').matches&&me?.role==='tech'?'mine':'overview',range:'5',anchor:today(),type:'',staff:'',vehicle:'',mineDays:'tomorrow',gridScroll:0};
  return state;
 }
 export function clearCalendar(){
+ closeAppointmentPreview();
  activeDialog?.close();
  state=undefined;back=undefined;
 }
@@ -48,10 +52,10 @@ const inSpan=(date,{start,end})=>date&&date>=start&&date<=end;
 const eventAttrs=event=>event.type.startsWith('project')?`data-cal-link="project" data-cal-id="${esc(event.id)}"`:
  event.type.startsWith('workorder')?`data-cal-link="workorder" data-cal-id="${esc(event.id)}"`:
  event.type.startsWith('vehicle')?`data-cal-link="vehicle" data-cal-id="${esc(event.id)}"`:
- event.type==='appointment'?`data-cal-appointment="${esc(event.id)}"`:'';
+ event.type==='appointment'?`data-cal-appointment="${esc(event.id)}" aria-expanded="false"`:'';
 function allEvents(board,st,span,includeWindows=true){
  const out=[];
- const push=event=>{if(inSpan(event.date,span)&&(!st.type||st.type===event.type)&&crewMatches(event.crew,st.staff)&&(!st.vehicle||event.type.startsWith('vehicle')&&event.id===st.vehicle))out.push(event);};
+ const push=event=>{if(inSpan(event.date,span)&&(!st.type||st.type===event.type||st.type==='appt:'+event.eventType&&event.type==='appointment')&&crewMatches(event.crew,st.staff)&&(!st.vehicle||event.type.startsWith('vehicle')&&event.id===st.vehicle))out.push(event);};
  if(includeWindows)for(const project of board.projects){
   if(project.start&&project.due){
    const {start,due:end}=project;
@@ -65,13 +69,13 @@ function allEvents(board,st,span,includeWindows=true){
  }
  for(const event of board.fleetEvents)push(event);
  for(const row of board.daysOff)push({...row,type:'leave',title:row.person.name+' · Away',crew:[row.person]});
- for(const row of board.appointments)push({...row,type:'appointment',site:row.location});
+ for(const row of board.appointments)for(const date of appointmentDays(row,span))push({...row,date,type:'appointment',site:row.location});
  return out.sort((a,b)=>a.date.localeCompare(b.date)||String(a.start||'').localeCompare(String(b.start||''))||a.title.localeCompare(b.title));
 }
 function eventCard(event,brief=false){
  const attrs=eventAttrs(event),tag=attrs?'button':'div',series=crewLabel(event.crew);
  return `<${tag} ${attrs?'type="button" '+attrs:''} data-cal-event-date="${esc(event.date)}" class="bci-cal-event" data-event-kind="${esc(event.type)}">${event.start?`<small>${esc(timeRange(event.start,event.end))}${event.type==='vehicle'&&!event.end?' · finish not set':''}</small>`:''}
- <strong>${esc(event.title)}</strong>${!brief&&series?`<small>${esc(series)}</small>`:''}
+ <strong>${esc(event.title)}</strong>${!brief&&event.type==='appointment'?`<small>${esc(appointmentTypeLabel(event))}${event.repeat?.frequency&&event.repeat.frequency!=='none'?' · Repeats':''}</small>`:''}${!brief&&series?`<small>${esc(series)}</small>`:''}
  ${!brief&&event.outsidePlan?'<small class="bci-cal-warn">Outside project dates</small>':''}</${tag}>`;
 }
 function timedDay(day,events,firstHour,lastHour,hasAllDay){
@@ -163,6 +167,7 @@ function mineView(span,events){
  }).join('')}</div>`;
 }
 export function calendarPage(){
+ closeAppointmentPreview();
  const board=get();
  if(!board)return '<section class="panel"><h1>Calendar</h1><p>Calendar data is unavailable.</p></section>';
  const st=calendarState(),span=frame(st);
@@ -180,7 +185,7 @@ export function calendarPage(){
  ${st.mode==='mine'?`<div class="bci-cal-switches" aria-label="My schedule dates">${[['today','Today'],['tomorrow','Tomorrow'],['week','This Week']].map(([key,label])=>toggle('mine',key,label,key===st.mineDays)).join('')}</div>`:
  `<div class="bci-cal-toolbar"><div class="bci-cal-switches" aria-label="Date range">${Object.entries(ranges).map(([key,label])=>toggle('range',key,label,key===st.range)).join('')}</div>
  <div class="bci-cal-switches" aria-label="Calendar dates">${toggle('move','prev','‹ Previous')}${toggle('move','today','Today')}${toggle('move','next','Next ›')}<label class="bci-cal-sr" for="calendarDate">Go to date</label><input id="calendarDate" type="date" min="2000-01-01" max="2100-12-31" value="${esc(st.anchor)}"></div></div>
- <div class="bci-cal-filters">${selects('type','Event type',[['','All events'],...Object.entries(types)],st.type)}${selects('staff','Crew',[['','All crew'],...activeStaff.map(p=>[p.email||p.name,p.name])],st.staff)}${board.vehicles.length?selects('vehicle','Vehicle',[['','All vehicles'],...board.vehicles.map(row=>[row.id,row.name])],st.vehicle):''}</div>`}
+ <div class="bci-cal-filters">${selects('type','Event type',[['','All events'],...Object.entries(types),...Object.entries(appointmentTypes).map(([id,label])=>['appt:'+id,label])],st.type)}${selects('staff','Crew',[['','All crew'],...activeStaff.map(p=>[p.email||p.name,p.name])],st.staff)}${board.vehicles.length?selects('vehicle','Vehicle',[['','All vehicles'],...board.vehicles.map(row=>[row.id,row.name])],st.vehicle):''}</div>`}
  <h2 id="calendar-range-caption">${esc(dateText(span.start))}${span.start===span.end?'':' – '+esc(dateText(span.end))}</h2></section>${layout}</div>`;
 }
 export function scheduleButton(kind,id){
@@ -269,7 +274,7 @@ function openWorkSchedule(id){
    const crew=checked();
    for(const row of container.querySelectorAll('[data-cal-draft]')){
     const date=row.dataset.calDraft, start=row.querySelector('[data-start]').value,end=row.querySelector('[data-end]').value,on=row.querySelector('[data-use]').checked;
-    const overlap=on&&start&&end&&[...board.busy.filter(slot=>slot.orderId!==id),...board.appointments.map(slot=>({...slot,crew:slot.crew.map(person=>person.email)}))].some(slot=>slot.date===date&&slot.start<end&&start<slot.end&&slot.crew.some(email=>crew.includes(email)));
+    const overlap=on&&start&&end&&[...board.busy.filter(slot=>slot.orderId!==id),...board.appointments.flatMap(slot=>appointmentDays(slot,{start:date,end:date}).map(date=>({...slot,date,crew:slot.crew.map(person=>person.email)})))].some(slot=>slot.date===date&&slot.start<end&&start<slot.end&&slot.crew.some(email=>crew.includes(email)));
     const leave=on&&board.daysOff.some(slot=>slot.date===date&&crew.includes(slot.person.email));
     const outside=on&&(project?.start&&date<project.start||project?.due&&date>project.due);
     row.querySelector('[data-cal-day-warning]').textContent=[overlap&&'Confirmed crew conflict',leave&&'Crew member marked away',outside&&'Outside project dates'].filter(Boolean).join(' · ');
@@ -325,32 +330,103 @@ function download(blob,filename){
  anchor.hidden=true;anchor.href=url;anchor.download=filename;document.body.append(anchor);anchor.click();anchor.remove();
  setTimeout(()=>URL.revokeObjectURL(url),10000);
 }
+const appointmentFileLink=(id,file)=>`<a download href="/api/appointment-file/${encodeURIComponent(id)}/${encodeURIComponent(file.id)}">${esc(file.name)}</a>`;
+const appointmentNotes=row=>`<p class="bci-cal-notes">${esc(row.notes||'No notes added.')}</p>`;
+const appointmentReadout=(row,occurrence)=>`<p class="muted">${esc(appointmentTypeLabel(row))} · ${esc(dateText(occurrence||row.date))} · ${esc(timeRange(row.start,row.end))} Eastern</p>
+ ${row.location?`<p>Location: ${esc(row.location)}</p>`:''}
+ ${row.repeat?.frequency&&row.repeat.frequency!=='none'?`<p>${esc(appointmentFrequencies[row.repeat.frequency])} through ${esc(dateText(row.repeat.until))}</p>`:''}
+ ${crewLabel(row.crew)?`<p>Crew: ${esc(crewLabel(row.crew))}</p>`:''}
+ <h3>Notes</h3>${appointmentNotes(row)}
+ ${row.files?.length?`<h3>Attachments</h3><ul>${row.files.map(file=>`<li>${appointmentFileLink(row.id,file)}</li>`).join('')}</ul>`:''}`;
+function closeAppointmentPreview(restore=false){
+ if(!appointmentPreview)return;
+ const {anchor,panel}=appointmentPreview;
+ appointmentPreview=undefined;panel.remove();
+ anchor.setAttribute('aria-expanded','false');anchor.removeAttribute('aria-controls');
+ if(restore&&anchor.isConnected)anchor.focus({preventScroll:true});
+}
+function previewAppointment(anchor){
+ const id=anchor.dataset.calAppointment,date=anchor.dataset.calEventDate,row=get()?.appointments.find(item=>item.id===id);
+ if(!row)return;
+ if(appointmentPreview?.anchor===anchor){closeAppointmentPreview();return openAppointmentDetails(row,date);}
+ closeAppointmentPreview();
+ const panel=document.createElement('section');
+ panel.id='bci-appointment-preview';panel.className='bci-cal-appt-preview';
+ panel.setAttribute('aria-label','Appointment preview');
+ panel.innerHTML=`<strong>${esc(row.title)}</strong><small>${esc(appointmentTypeLabel(row))}${row.files?.length?' · '+row.files.length+' attachment'+(row.files.length===1?'':'s'):''}</small>
+  ${appointmentNotes(row)}<button class="secondary small" type="button" data-appt-full>Open details</button>`;
+ anchor.closest('.bci-cal-shell').append(panel);
+ const bounds=anchor.getBoundingClientRect(), width=panel.offsetWidth, height=panel.offsetHeight;
+ panel.style.left=Math.max(8,Math.min(bounds.left,window.innerWidth-width-8))+'px';
+ panel.style.top=Math.max(8,Math.min(window.innerHeight-height-8,bounds.bottom+height+6>window.innerHeight&&bounds.top>=height+14?bounds.top-height-6:bounds.bottom+6))+'px';
+ anchor.setAttribute('aria-expanded','true');anchor.setAttribute('aria-controls',panel.id);
+ panel.querySelector('[data-appt-full]').onclick=()=>{closeAppointmentPreview(true);openAppointmentDetails(row,date);};
+ appointmentPreview={anchor,panel};
+}
+function openAppointmentDetails(row,date){
+ const shell=makeDialog(row.title,appointmentReadout(row,date)+`<div class="bci-cal-form-actions">
+  ${get()?.manageAppointments?toggle('appt-edit','1',row.repeat?.frequency&&row.repeat.frequency!=='none'?'Edit series':'Edit appointment'):''}
+  ${toggle('prepare','1','Prepare client invite')}</div>`);
+ const edit=shell.querySelector('[data-cal-appt-edit]');
+ if(edit)edit.onclick=()=>openAppointment(row.id);
+ shell.querySelector('[data-cal-prepare]').onclick=()=>openInvite({...row,date,title:'BCI appointment',location:''});
+}
+const fileData=file=>new Promise((resolve,reject)=>{
+ const reader=new FileReader();
+ reader.onload=()=>{
+  const mime=/\.pdf$/i.test(file.name)?'application/pdf':/\.png$/i.test(file.name)?'image/png':/\.jpe?g$/i.test(file.name)?'image/jpeg':'';
+  if(!mime)return reject(Error('Choose PDF, PNG, or JPEG files.'));
+  resolve({name:file.name,content:String(reader.result).replace(/^data:[^;]*;base64,/, 'data:'+mime+';base64,')});
+ };
+ reader.onerror=()=>reject(Error('Could not read '+file.name));
+ reader.readAsDataURL(file);
+});
 function openAppointment(id){
  const board=get(),current=board?.appointments.find(row=>row.id===id);
- if(!board||(!current&&id!=='new'))return;
- const appointment=current||{},mayEdit=board.manageAppointments;
- const shell=makeDialog(current?'Business appointment':'New business appointment',mayEdit?
+ if(!board?.manageAppointments||(!current&&id!=='new'))return;
+ const appointment=current||{},frequency=appointment.repeat?.frequency||'none';
+ const appointmentDate=appointment.date||calendarState().anchor;
+ const repeating=frequency!=='none';
+ const selectField=(name,label,options,currentValue)=>`<label class="bci-cal-field">${label}<select required name="${name}">${Object.entries(options).map(([v,l])=>`<option value="${v}" ${v===currentValue?'selected':''}>${esc(l)}</option>`).join('')}</select></label>`;
+ const shell=makeDialog(current?(repeating?'Edit appointment series':'Edit appointment'):'New appointment',
   `<form>${valueField('title','Appointment title',appointment.title,{required:true,max:120})}
-    <div class="bci-cal-form-grid">${valueField('date','Date',appointment.date||calendarState().anchor,{type:'date',required:true})}${valueField('start','Start (Eastern)',appointment.start,{type:'time',required:true})}${valueField('end','Finish (Eastern)',appointment.end,{type:'time',required:true})}</div>
+    ${selectField('eventType','Event type (required)',appointmentTypes,appointment.eventType||'business')}
+    <div class="bci-cal-form-grid">${valueField('date',repeating?'First date':'Date',appointmentDate,{type:'date',required:true})}${valueField('start','Start (Eastern)',appointment.start,{type:'time',required:true})}${valueField('end','Finish (Eastern)',appointment.end,{type:'time',required:true})}</div>
+    ${selectField('frequency','Repeat',appointmentFrequencies,frequency)}
+    <div data-appt-repeat ${repeating?'':'hidden'}>${valueField('until','Repeat through',appointment.repeat?.until||monthShift(appointmentDate,1),{type:'date'})}<small class="muted">Choose an end date within two years. Notes and files apply to every occurrence.</small></div>
     ${valueField('location','Location',appointment.location,{max:160})}
+    <label class="bci-cal-field">Notes (optional)<textarea name="notes" rows="4" maxlength="4000">${esc(appointment.notes||'')}</textarea></label>
+    <label class="bci-cal-field">Upload files (optional)<input name="files" type="file" accept=".pdf,.png,.jpg,.jpeg" multiple><small>PDF, PNG, or JPEG. Up to five files and 2 MB total per appointment.</small></label>
+    ${appointment.files?.length?`<fieldset class="bci-cal-crew-picker"><legend>Attached files</legend>${appointment.files.map(file=>`<div>${appointmentFileLink(id,file)} <label><input type="checkbox" name="removeFiles" value="${esc(file.id)}"> Remove on save</label></div>`).join('')}</fieldset>`:''}
     ${crewPicker(board,appointment.crew?.map(p=>p.email))}
     <label class="bci-cal-book-day"><input type="checkbox" name="shared" ${appointment.shared?'checked':''}> Show to people with Dashboard access</label>
-    <p class="muted">Leave unchecked for client/private appointments. Administrators and assigned crew can still see them.</p>
-    ${actions('Save appointment',current?toggle('remove-appointment','1','Remove appointment'):'' )}</form>`:
-  `<p class="bci-cal-record">${esc(appointment.title)}</p><p>${esc(dateText(appointment.date))} · ${esc(timeRange(appointment.start,appointment.end))}</p><p>${esc(appointment.location)}</p>`);
- bindSave(shell,values=>send('calendar.appointment',{id:current?.id,revision:current?.revision||0,...Object.fromEntries(values),crew:values.getAll('crew'),shared:values.has('shared')}));
+    <p class="muted">Leave unchecked for private appointments. Administrators and assigned crew can still see notes and files.</p>
+    ${actions(repeating?'Save series':'Save appointment',current?toggle('remove-appointment','1',repeating?'Remove entire series':'Remove appointment'):'' )}</form>`);
+ const form=shell.querySelector('form'),through=form.elements.until;
+ const syncRepeat=()=>{
+  const repeats=form.elements.frequency.value!=='none',start=form.elements.date.value;
+  shell.querySelector('[data-appt-repeat]').hidden=!repeats;
+  through.disabled=!repeats;through.required=repeats;
+  form.querySelector('button[type=submit]').textContent=repeats?'Save series':'Save appointment';
+  if(start){through.min=dayShift(start,1);through.max=monthShift(start,24);
+   if(!through.value||through.value<through.min||through.value>through.max)through.value=monthShift(start,1);}
+ };
+ for(const name of ['frequency','date'])form.elements[name].addEventListener('change',syncRepeat);
+ syncRepeat();
+ bindSave(shell,async values=>{
+  const added=[...form.elements.files.files],removeFiles=values.getAll('removeFiles');
+  const retained=(appointment.files||[]).filter(file=>!removeFiles.includes(file.id));
+  if(added.length+retained.length>5||[...added,...retained].reduce((n,file)=>n+file.size,0)>2_000_000)throw Error('Use up to five files and 2 MB total per appointment.');
+  const {files,...fields}=Object.fromEntries(values);
+  return send('calendar.appointment',{...fields,id:current?.id,revision:current?.revision||0,files:await Promise.all(added.map(fileData)),removeFiles,crew:values.getAll('crew'),shared:values.has('shared')});
+ });
  shell.querySelector('[data-cal-remove-appointment]')?.addEventListener('click',async event=>{
   const button=event.currentTarget;
-  if(button.dataset.confirm!=='yes'){button.dataset.confirm='yes';button.textContent='Confirm remove appointment';return;}
+  if(button.dataset.confirm!=='yes'){button.dataset.confirm='yes';button.textContent=repeating?'Confirm remove entire series':'Confirm remove appointment';return;}
   button.disabled=true;
   try{await send('calendar.appointment',{id:current.id,revision:current.revision,remove:true});shell.close();}
   catch(e){error(shell,e);button.disabled=false;}
  });
- if(current){
-  const body=shell.querySelector('.bci-cal-dialog-body');
-  body.insertAdjacentHTML('beforeend',`<div class="bci-cal-saved">${toggle('prepare','1','Prepare client invite')}</div>`);
-  body.querySelector('[data-cal-prepare]').onclick=()=>openInvite({...current,title:'BCI appointment',location:''});
- }
 }
 function openInvite(visit){
  const shell=makeDialog('Prepare client invite',`<p class="muted">Nothing is sent by BCI Operations. Review the client-facing invitation here, then finish it in your Outlook account.</p>
@@ -383,13 +459,19 @@ function openInvite(visit){
  });
 }
 
+document.addEventListener('keydown',event=>{
+ if(appointmentPreview&&event.key==='Escape'){event.preventDefault();closeAppointmentPreview(true);}
+});
+document.addEventListener('scroll',event=>{if(!appointmentPreview?.panel.contains(event.target))closeAppointmentPreview();},true);
 document.addEventListener('click',event=>{
+ if(appointmentPreview?.panel.contains(event.target))return;
+ if(appointmentPreview&&event.target.closest('[data-cal-appointment]')!==appointmentPreview.anchor)closeAppointmentPreview();
  const button=event.target.closest('[data-cal-schedule],[data-cal-back],[data-cal-appointment],[data-cal-link],[data-cal-mode],[data-cal-range],[data-cal-mine],[data-cal-move],[data-cal-day],[data-cal-month]');
  if(!button||!get()||practiceMode)return;
  const option=button.dataset,st=calendarState();
  if(option.calSchedule==='project')return openProjectSchedule(option.calId);
  if(option.calSchedule==='workorder')return openWorkSchedule(option.calId);
- if(option.calAppointment)return openAppointment(option.calAppointment);
+ if(option.calAppointment)return option.calAppointment==='new'?openAppointment('new'):previewAppointment(button);
  if(option.calLink){
   const scroller=document.querySelector('[data-cal-scroll]');
   back={y:w()?.scrollY||0,x:scroller?.scrollLeft||0,focus:option.calLink,id:option.calId,date:option.calEventDate};

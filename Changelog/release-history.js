@@ -3,6 +3,7 @@
 const section = (title, ...items) => ({title, items});
 const release = (version, title, summary, ...sections) => ({version, title, summary, sections});
 const releaseDates={
+ '0.10.28':'2026-12-02',
  '0.10.27':'2026-12-02',
  '0.10.26':'2026-12-02',
  '0.10.25':'2026-12-02',
@@ -87,6 +88,7 @@ Object.assign(releaseDates, {
 });
 // Owner time modeled from the release timeline; no previously reported total used.
 const developmentMinutes={
+ "0.10.28": 0,
  "0.10.27": 0,
  "0.10.26": 0,
  "0.10.25": 0,
@@ -185,6 +187,8 @@ const developmentMinutes={
  "Pilot": 185
 };
 export const releases = [
+ release('0.10.28','Recurring calendar appointments','Schedule repeat appointments and keep their notes and files together.',
+  section('Calendar','Required event type defaults to Business Appointment.','Repeat in Eastern Time through an end date; crew conflicts are checked across the series.','Tap an appointment for the notes preview or open full details with private, permission-checked downloads.')),
  release('0.10.27','Compact journal entry layout','Read dates, technicians, quantities and charges at a glance.',
   section('Field Journal','The date and technician are on the left with quantity and charge on the right. Narrow views wrap without hiding metadata. Labor type and notes remain together below. Inline editing and printed documents are unchanged.')),
 

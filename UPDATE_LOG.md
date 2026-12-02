@@ -1,3 +1,7 @@
+# 0.10.28 — Recurring calendar appointments
+
+- Added required event types, repeat schedules, optional notes and protected file attachments. Tap once to preview standalone appointments, and again for full details. Linked records still open directly.
+
 # 0.10.27 — Compact journal entry layout
 
 - Date and technician sit on the left; quantity and charge sit on the right. Labor type and notes stay together below. Narrow views wrap the metadata, with modest spacing between records.

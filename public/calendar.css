@@ -113,3 +113,12 @@ button.bci-cal-event:hover{border-color:var(--event-mark)}
  .bci-cal-draft-row{grid-template-columns:repeat(2,minmax(0,1fr))}
  .bci-cal-book-day{grid-column:1/-1}
 }
+.bci-cal-appt-preview{
+ position:fixed;z-index:80;width:min(350px,calc(100vw - 16px));max-height:min(290px,calc(100dvh - 16px));overflow:auto;
+ display:grid;gap:7px;padding:12px;border:1px solid var(--cal-border);border-radius:8px;
+ background:var(--cal-surface);color:var(--cal-text);box-shadow:0 8px 22px #0004;overflow-wrap:anywhere
+}
+.bci-cal-appt-preview small{color:var(--cal-muted)}
+.bci-cal-appt-preview button{justify-self:start}
+.bci-cal-notes{white-space:pre-wrap;overflow-wrap:anywhere}
+.bci-cal-appt-preview .bci-cal-notes{margin:0;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:4;overflow:hidden}

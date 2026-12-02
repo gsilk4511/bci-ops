@@ -3,7 +3,9 @@ import {randomUUID} from 'node:crypto';
 import {validDate,timeMinutes} from './payroll.js';
 import {staffName,staffKey} from './staff.js';
 import {scopeState} from './record-scope.js';
-import {daySpan,easternInstant} from '../public/modules/calendar-time.js';
+import {appointmentDays,appointmentTypes,appointmentFrequencies} from '../public/modules/calendar-repeat.js';
+import {appointmentFiles,readAppointmentFile} from './calendar-documents.js';
+import {daySpan,easternInstant,monthShift} from '../public/modules/calendar-time.js';
 
 const grants=['projects.view','workorders.view','staff.view','vehicles.view','dashboard.view'];
 const can=(actor,key)=>Boolean(actor.permissions?.includes(key));
@@ -28,6 +30,12 @@ const calibration=(existing,provided)=>{
  if((existing?.revision??0)!==provided)throw Error('The schedule changed. Refresh to see the new version before saving.');
 };
 const overlaps=(a,b)=>a.date===b.date&&a.start<b.end&&b.start<a.end;
+const appointmentVisible=(actor,row)=>actor.role==='admin'||row.shared&&can(actor,'dashboard.view')||row.crew?.includes(staffKey(actor.email));
+export function calendarDocument(state,actor,appointmentId,fileId){
+ if(!hasCalendar(actor))return;
+ const row=state.calendarWorkspace?.appointments?.find(item=>item.id===appointmentId);
+ if(row&&appointmentVisible(actor,row))return readAppointmentFile(row,fileId);
+}
 const ordersKey=workspace=>workspace?.orders||[];
 const referenceDay=(visit,input,existing)=>{
  const startUtc=easternInstant(input.date,input.start),endUtc=easternInstant(input.date,input.end);
@@ -56,8 +64,19 @@ export function calendarAction(state,action,payload,actor){
   if(!existing&&workspace.appointments.length>=2000)throw Error('Business appointment limit reached.');
   const on=date(payload.date);
   const slot=referenceDay(on,payload,existing),crew=validateCrew(state,payload.crew??[],actor);
-  ensureNoCrewConflict(state,workspace,[slot],crew,{appointmentId:existing?.id});
-  return save(workspace.appointments,existing,{...slot,
+  const eventType=payload.eventType;
+  if(typeof eventType!=='string'||!Object.hasOwn(appointmentTypes,eventType))throw Error('Select an event type.');
+  const frequency=payload.frequency??'none';
+  if(typeof frequency!=='string'||!Object.hasOwn(appointmentFrequencies,frequency))throw Error('Select a valid repeat schedule.');
+  const until=frequency==='none'?null:dateOptional(payload.until);
+  if(frequency!=='none'&&(!until||until<=on||until>monthShift(on,24)))throw Error('Set a repeat end date after the start and within two years.');
+  const repeat={frequency,until};
+  const dates=appointmentDays({...slot,repeat});
+  if(dates[0]!==on||frequency!=='none'&&dates.length<2)throw Error('Choose a start and end date that include at least two occurrences, starting on the selected date.');
+  const slots=dates.map(d=>d===on?slot:referenceDay(d,{...payload,date:d},slot));
+  ensureNoCrewConflict(state,workspace,slots,crew,{appointmentId:existing?.id});
+  const files=appointmentFiles(workspace.appointments,existing,payload.files??[],payload.removeFiles??[]);
+  return save(workspace.appointments,existing,{...slot,eventType,repeat,files,notes:text(payload.notes,4000,'appointment notes'),
    title:text(payload.title,120,'an appointment title',true),location:text(payload.location,160,'an appointment location'),
    crew,shared:payload.shared===true});
  }
@@ -100,7 +119,7 @@ function ensureNoCrewConflict(state,workspace,visits,crew,{orderId,appointmentId
  const activeOrders=new Set((state.workorders||[]).map(row=>row.id));
  const other=workspace.orders.filter(row=>row.id!==orderId&&activeOrders.has(row.id)&&row.crew.some(email=>crew.includes(email)));
  const appointments=workspace.appointments.filter(row=>row.id!==appointmentId&&row.crew?.some(email=>crew.includes(email)));
- const conflict=visits.find(visit=>other.some(row=>row.visits.some(slot=>overlaps(slot,visit)))||appointments.some(row=>overlaps(row,visit)));
+ const conflict=visits.find(visit=>other.some(row=>row.visits.some(slot=>overlaps(slot,visit)))||appointments.some(row=>overlaps({...row,date:visit.date},visit)&&appointmentDays(row,{start:visit.date,end:visit.date}).length));
  if(conflict)throw Error('Confirmed crew conflict on '+conflict.date+'. Adjust the hours or select a different crew.');
 }
 function validateCrew(state,value,actor){
@@ -171,7 +190,7 @@ export function calendarView(state,scoped,actor,fleet){
   });
  });
  return {projects,orders,daysOff,busy,vehicles:fleetRows.map(({id,name})=>({id,name})),fleetEvents,
-  appointments:(workspace.appointments||[]).filter(row=>actor.role==='admin'||row.shared&&can(actor,'dashboard.view')||row.crew?.includes(self))
-   .map(({id,date,start,end,title,location,crew,revision,shared})=>({id,date,start,end,title,location,crew:names(crew),revision,shared})),
+  appointments:(workspace.appointments||[]).filter(row=>appointmentVisible(actor,row))
+   .map(({id,date,start,end,title,location,crew,revision,shared,eventType,repeat,notes,files})=>({id,date,start,end,title,location,crew:names(crew),revision,shared,eventType:eventType||'business',repeat:repeat||{frequency:'none',until:null},notes:notes||'',files:(files||[]).map(({id,name,mime,size})=>({id,name,mime,size}))})),
   staff:dispatch?names(emailList(state,actor)):[],manageAppointments:actor.role==='admin'};
 }

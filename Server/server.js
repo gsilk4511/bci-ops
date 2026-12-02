@@ -2,7 +2,7 @@ import {fleetSound} from '../public/modules/fleet-sounds.js';
 import {spendRoot,writeSpendClock,readSpendData,profileSpendFeed} from './spend-clock.js';
 import {permissionPreviewSessions,previewEmail,isPreviewOwner} from '../UserSecurity/permission-preview.js';
 import {permissionPreviewFixture} from '../Models/permission-preview-fixture.js';
-import {calendarView} from '../Models/calendar.js';
+import {calendarView,calendarDocument} from '../Models/calendar.js';
 import {createProfileWeather} from './profile-weather.js';
 import {dashboardLayout} from '../Models/dashboard-layouts.js';
 import {planAttribution,applyAttribution} from '../Models/time-attribution.js';
@@ -460,6 +460,17 @@ const server=http.createServer(async(req,res)=>{
        return res.end(req.method==='HEAD'?undefined:body);
       }catch{return response(res,404,{error:'Catalog photo unavailable'});}
     }
+    if(url.pathname.startsWith('/api/appointment-file/')){
+      if(!['GET','HEAD'].includes(req.method))return response(res,405,{error:'Method not allowed'});
+      const ids=url.pathname.match(/^\/api\/appointment-file\/([0-9a-f-]{36})\/([0-9a-f-]{36})$/i);
+      let doc;try{if(ids)doc=calendarDocument(current,{email:user.email,role,permissions},ids[1],ids[2]);}catch{}
+      if(!doc)return response(res,404,{error:'Attachment unavailable'});
+      const ext={'application/pdf':'pdf','image/png':'png','image/jpeg':'jpg'}[doc.mime];
+      const filename=encodeURIComponent(Buffer.from(doc.name).toString('utf8')).replace(/['()*]/g,char=>'%'+char.charCodeAt(0).toString(16));
+      res.writeHead(200,{'content-type':doc.mime,'content-length':doc.bytes.length,'content-disposition':"attachment; filename=appointment."+ext+"; filename*=UTF-8''"+filename,
+       'cache-control':'private, no-store','x-content-type-options':'nosniff','cross-origin-resource-policy':'same-origin','referrer-policy':'no-referrer','content-security-policy':"default-src 'none'; frame-ancestors 'none'; sandbox"});
+      return res.end(req.method==='HEAD'?undefined:doc.bytes);
+    }
     if(url.pathname.startsWith('/api/vehicle-document/')){
       if(req.method!=='GET'&&req.method!=='HEAD')return response(res,405,{error:'Method not allowed'});
       const ids=url.pathname.match(/^\/api\/vehicle-document\/([0-9a-f-]{36})\/([0-9a-f-]{36})$/i);
@@ -618,11 +629,13 @@ const server=http.createServer(async(req,res)=>{
           messages:(current.mailQueue||[]).map(({attachments,...message})=>({...message,attachmentCount:attachments.length}))
         }:undefined,ticketOverview:permissions.includes('tickets.view')?ticketOverview(scoped,principal):undefined,pricingOverview:permissions.includes('pricing.view')?pricingOverview(scoped,permissions):undefined,accessSync:role==='admin'&&!preview?accessSync.status():undefined,permissionGroups:role==='admin'?permissionGroups:undefined,modulePermissions:role==='admin'?modulePermissions:undefined,permissionMatrix:role==='admin'?permissionMatrix:undefined,permissionDependencies:role==='admin'?permissionDependencies:undefined,stats:finance?moneyStats(scoped):null,dashboardLayout:dashboardLayout(current,principal),moneyOrders:permissions.includes('money.view')&&permissions.includes('finance.view')?moneyWorkOrderRows(scoped):undefined,vehicles:fleet,staff:staffView(current,principal,new Set(scoped.workorders.map(w=>w.id)),new Set(scoped.projects.map(project=>project.id)),scoped,selectedContributionYear),storage:preview?'test':dbProvider,me:{email:user.email,role,permissionTestAvailable:owner&&!preview,permissionTestMode:Boolean(preview),accessRevision:current.meta?.accessRevision||0,clock:permissions.includes('workorders.view')?(current.activeClocks||[]).find(c=>c.email===user.email&&scoped.workorders.some(w=>w.id===c.workorderId)):undefined,clockDefault:permissions.includes('workorders.view')?(current.clockDefaults||[]).find(c=>c.email===user.email):undefined,databaseTesting:permissions.includes('database.view'),rawDatabaseTesting,...access}});
     }
+    const appointmentUpload=url.pathname==='/api/appointment-save';
     const planUpload=url.pathname==='/api/estimator/plan';
-    if(req.method==='POST'&&(packRoute||planUpload||['/api/action','/api/training/action'].includes(url.pathname))){
+    if(req.method==='POST'&&(packRoute||planUpload||appointmentUpload||['/api/action','/api/training/action'].includes(url.pathname))){
       if(req.headers['sec-fetch-site']==='cross-site'||(publicOrigin&&req.headers.origin!==publicOrigin))return response(res,403,{error:'Untrusted request origin'});
       if(String(req.headers['content-type']||'').split(';')[0].trim().toLowerCase()!=='application/json')return response(res,415,{error:'JSON required'});
-      const limit=packRoute?catalogPackLimit:planUpload?13_400_000:500000;
+      if(appointmentUpload&&(role!=='admin'||preview))return response(res,403,{error:'Appointment upload access required'});
+      const limit=packRoute?catalogPackLimit:planUpload?13_400_000:appointmentUpload?2_700_000:500000;
       if(planUpload&&(!permissions.includes('estimate.update')||!permissions.includes('estimates.view')||preview))return response(res,403,{error:'Estimate update access required'});
       if(Number(req.headers['content-length'])>limit)return response(res,413,{error:'Request too large'});
       const chunks=[];
@@ -635,6 +648,7 @@ const server=http.createServer(async(req,res)=>{
       const raw=Buffer.concat(chunks).toString('utf8');
       let body;try{body=JSON.parse(raw);}catch{return response(res,400,{error:'Invalid JSON request'});}
       if(!body||typeof body.action!=='string'||!body.data||typeof body.data!=='object'||Array.isArray(body.data))throw new Error('Invalid action');
+      if(appointmentUpload&&body.action!=='calendar.appointment')return response(res,400,{error:'Use the matching appointment endpoint'});
       if(planUpload!==(body.action==='estimate.planAttach'))return response(res,400,{error:'Use the estimate plan endpoint'});
       if(packRoute!==catalogPackAction(body.action))return response(res,400,{error:'Use the matching catalog-pack endpoint'});
       if(preview&&previewExcluded.has(body.action))return response(res,403,{error:'This operation is unavailable in Test Permissions.'});

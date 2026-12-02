@@ -49,7 +49,7 @@ test('release history is exposed only to authenticated admins on the private GET
   assert.equal(result.status,200,await result.clone().text());
   assert.equal(result.headers.get('cache-control'),'no-store');
   const {releases}=await result.json();
-  assert.equal(releases.length,96);
+  assert.equal(releases.length,97);
   assert.ok(releases.every(item=>/^2026-(?:11|12)-\d{2}$/.test(item.releaseDate)&&Number.isInteger(item.developmentMinutes)));
   assert.equal(releases.reduce((sum,item)=>sum+item.developmentMinutes,0),10020);
   for(const {version,title,summary,sections} of releases){
@@ -62,6 +62,34 @@ test('release history is exposed only to authenticated admins on the private GET
   assert.equal((await req('/api/changelog',admin,'POST')).status,405);
   for(const path of ['/release-history.js','/Models/release-history.js','/Changelog/release-history.js','/Changelog/BCI-Operations-Time-by-Revision.md','/api/changelog.js'])
    assert.equal((await req(path,tech)).status,404);
+  const upload=(email,data,origin)=>fetch('http://'+address+'/api/appointment-save',{method:'POST',headers:{
+   'content-type':'application/json','cf-access-jwt-assertion':token(email),...(origin?{'sec-fetch-site':origin}:{})
+  },body:JSON.stringify({action:'calendar.appointment',data})});
+  const bytes=Buffer.from('%PDF-1.7\n'+'x'.repeat(420_000)+'\n%%EOF');
+  const data={revision:0,date:'2026-12-03',start:'09:00',end:'10:00',crew:[],eventType:'business',title:'Private check-in',notes:'A confidential note',
+   frequency:'weekly',until:'2026-12-31',files:[{name:'Brief – résumé.pdf',content:'data:application/pdf;base64,'+bytes.toString('base64')}]};
+  assert.equal((await upload(tech,data)).status,403);
+  assert.equal((await upload(admin,data,'cross-site')).status,403);
+  const created=await upload(admin,data);
+  assert.equal(created.status,200,await created.clone().text());
+  const {result:{id}}=await created.json();
+  const adminState=await (await req('/api/state',admin)).json();
+  const appointment=adminState.data?.calendar?.appointments?.find(row=>row.id===id)??adminState.calendar?.appointments?.find(row=>row.id===id);
+  assert.ok(appointment,JSON.stringify(Object.keys(adminState)));
+  assert.equal(appointment.notes,data.notes);
+  assert.ok(!JSON.stringify(adminState).includes('data:application/pdf'));
+  const url='/api/appointment-file/'+id+'/'+appointment.files[0].id;
+  assert.equal((await req(url)).status,401);
+  assert.equal((await req(url,tech)).status,404);
+  const download=await req(url,admin);
+  assert.equal(download.status,200);
+  assert.match(download.headers.get('content-disposition'),/attachment;.*filename\*=UTF-8''Brief/);
+  assert.equal(download.headers.get('cache-control'),'private, no-store');
+  assert.deepEqual(Buffer.from(await download.arrayBuffer()),bytes);
+  const head=await req(url,admin,'HEAD');
+  assert.equal(+head.headers.get('content-length'),bytes.length);
+  assert.equal(await head.text(),'');
+  assert.ok(!JSON.stringify(await (await req('/api/state',tech)).json()).includes(data.notes));
   for(const actor of [tech,admin]){
    const snapshot=await (await req('/api/state',actor)).json();
    assert.equal(snapshot.releases,undefined);

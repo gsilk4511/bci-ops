@@ -43,6 +43,20 @@ test('each tab module links and renders with shared live state',async()=>{
  for(const name of ['dashboard','customers','projectsHub','workorders','warehouse','moneyPage','reports','payrollPage','catalogPage','teamPage','testingPage','ticketsPage','notificationsPage','trainingPage','invoicesPage','estimatesPage','changelogPage']){
   assert.equal(typeof entry.namespace[name](),'string',name);
  }
+ {
+  const cal=load(path.join(root,'modules','calendar.js')).namespace;
+  const dates=load(path.join(root,'modules','calendar-time.js')).namespace;
+  const date=dates.calendarToday(), next=dates.dayShift(date,1);
+  state.calendar={projects:[],orders:[],fleetEvents:[{type:'vehicle',id:'truck',date,title:'Truck service',start:'09:00'}],daysOff:[],staff:[],vehicles:[],manageAppointments:true,
+   appointments:[{id:'appt',date,start:'13:00',end:'14:00',title:'Safety <Training>',notes:'Read only in preview',crew:[],eventType:'training',repeat:{frequency:'daily',until:next}}]};
+  const markup=cal.calendarPage();
+  assert.match(markup,/\+ Appointment/);
+  assert.equal((markup.match(/data-cal-appointment="appt"/g)||[]).length,2);
+  assert.match(markup,/Safety &lt;Training&gt;/);
+  assert.match(markup,/data-cal-link="vehicle" data-cal-id="truck"/);
+  assert.doesNotMatch(markup,/Read only in preview/);
+  delete state.calendar;
+ }
  context.window.location.search='?estimate=new';
  const newEstimate=entry.namespace.estimatesPage();
  assert.match(newEstimate,/Client and site/);
