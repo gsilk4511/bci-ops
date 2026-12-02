@@ -37,10 +37,10 @@ function editorRow(entry){
  return {form,input,save,error,display,entry};
 }
 test('inline editor saves only changed rows, preserves other drafts and handles an error without discarding changes',async()=>{
- const toggle=node({textContent:'Edit Notes'}),hint=node({hidden:true});
+ const toggle=node({textContent:'Edit Time'}),hint=node({hidden:true});
  const a=editorRow({id:'one',description:'Original 1'});
  const b=editorRow({id:'two',description:'Original 2'});
- const root={querySelector:selector=>selector==='[data-journal-note-mode]'?toggle:hint,querySelectorAll:()=>[a.form,b.form]};
+ const root={querySelector:selector=>selector==='[data-journal-note-mode]'?toggle:hint,querySelectorAll:selector=>selector==='[data-journal-note-editor]'?[a.form,b.form]:[]};
  const calls=[];
  const editor=wireJournalNoteEditor(root,{id:'workorder',entries:[a.entry,b.entry]},async payload=>{
   calls.push(payload);
@@ -52,7 +52,7 @@ test('inline editor saves only changed rows, preserves other drafts and handles 
  const submit=row=>row.form.events.submit({preventDefault(){}});
  assert.equal(a.form.hidden,true);
  click();
- assert.equal(toggle.textContent,'Done Editing');
+ assert.equal(toggle.textContent,'Done Editing Time');
  assert.equal(a.form.hidden,false);
  assert.equal(a.save.hidden,true);
  edit(a,'  Original 1  ');
@@ -62,7 +62,7 @@ test('inline editor saves only changed rows, preserves other drafts and handles 
  assert.equal(editor.pending(),true);
  assert.equal(a.save.hidden,false);
  click();
- assert.equal(toggle.textContent,'Done Editing');
+ assert.equal(toggle.textContent,'Done Editing Time');
  assert.match(hint.textContent,/Save your changed notes/);
  await submit(a);
  assert.deepEqual(calls,[{workorderId:'workorder',entryId:'one',revision:'',note:'Corrected 1'}]);
@@ -76,6 +76,6 @@ test('inline editor saves only changed rows, preserves other drafts and handles 
  edit(b,'Original 2');
  assert.equal(editor.pending(),false);
  click();
- assert.equal(toggle.textContent,'Edit Notes');
+ assert.equal(toggle.textContent,'Edit Time');
  assert.equal(a.form.hidden,true);
 });

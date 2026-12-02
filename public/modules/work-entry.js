@@ -1,4 +1,5 @@
 import {canEditWorkorderDetails} from './records.js';
+import {payrollCorrectionControls,payrollRelockControls} from './payroll.js';
 import {ownsJournalNote} from './journal-note-owner.js';
 import {travelEntryFields,bindTravelEntryFields,travelEntryPayload} from './travel-entry-fields.js';
 import {data,me,can,esc,f,modal,send,render,show,practiceMode,wo} from '../app.js';
@@ -25,22 +26,27 @@ export async function receiptPayload(file, uploadId){
   throw Error('Could not fit the photo. Crop the image to the receipt and try again.');
  }finally{image.close();}
 }
-const entryOwner=(entry)=>Boolean(me?.email)&&Boolean(entry.employeeEmail||String(entry.tech||'').includes('@'))&&
- String(entry.employeeEmail||entry.tech).toLowerCase()===me.email.toLowerCase();
+const entryOwner=(entry)=>Boolean(me?.email)&&String(entry.employeeAttribution?.email||entry.employeeEmail||entry.tech||'').trim().toLowerCase()===me.email.trim().toLowerCase();
 const entryAvailable=(order,entry)=>!practiceMode&&can('workorders.view')&&!order.invoice&&!order.billingHidden&&!['invoiced','paid'].includes(order.status)&&Boolean(order.approvedAt)&&
  (me?.role==='admin'||can('entry.manage')||entryOwner(entry))&&!entry.payrollLocked&&!entry.hoursImport;
+const isTime=entry=>['labor','travel'].includes(entry.type);
+const isAdmin=()=>!practiceMode&&me?.role==='admin';
+const canEditOwnTime=(order,entry)=>isTime(entry)&&entryOwner(entry)&&entryAvailable(order,entry)&&can('entry.update');
+const canAdminNote=(order,entry)=>isAdmin()&&can('entry.update')&&can('workorders.view')&&order.approvedAt&&isTime(entry);
 export const canEditJournalNote=(order,entry)=>!practiceMode&&can('workorders.view')&&can('entry.update')&&Boolean(order.approvedAt)&&
- ownsJournalNote(entry,me?.email);
+ isTime(entry)&&entryOwner(entry)&&ownsJournalNote(entry,me?.email);
+export const editOwnTimeButton=order=>order.entries.some(entry=>canEditOwnTime(order,entry)||canEditJournalNote(order,entry))?
+ '<button type="button" class="secondary small" data-journal-note-mode aria-pressed="false">Edit Time</button>':'';
 export const canEditEntry=(order,entry)=>entryAvailable(order,entry)&&can('entry.update');
 export const canRemoveEntry=(order,entry)=>entryAvailable(order,entry)&&can('entry.remove');
 let editingOrder=null;
 export const entryEditing=order=>editingOrder===order.id;
 const anyEntryAction=order=>order.entries.some(entry=>canEditEntry(order,entry)||canRemoveEntry(order,entry));
-const canEnterEdit=order=>canEditWorkorderDetails(order)||anyEntryAction(order);
+const canEnterEdit=order=>isAdmin()&&!order.invoice&&!order.billingHidden&&!['invoiced','paid'].includes(order.status)&&(canEditWorkorderDetails(order)||anyEntryAction(order)||order.entries.some(entry=>canAdminNote(order,entry)));
 export function workorderEditingBar(order){
  if(!entryEditing(order)||!canEnterEdit(order))return '';
  return '<div class="notice no-print" data-workorder-editing tabindex="-1"><b>Editing work order</b><p>'+
-  (anyEntryAction(order)?'Use Edit beside a journal entry to correct its service, time, quantity or notes.':'No journal entries are available to edit.')+
+  (anyEntryAction(order)?'Use Edit beside a journal entry to correct its service, time, quantity or notes.':'Locked hours require Unlock Payroll. Notes can be edited without changing payroll.')+
   '</p><div class="actions">'+(canEditWorkorderDetails(order)?'<button type="button" class="secondary small" data-open="edit-workorder-details">Edit Work Order Details</button>':'')+
   '<button type="button" class="secondary small" data-entry-mode="'+esc(order.id)+'">Done editing</button></div></div>';
 }
@@ -49,13 +55,20 @@ export function editOrderButton(order){
  return '<button class="secondary small" data-entry-mode="'+esc(order.id)+'">'+(entryEditing(order)?'Done editing':'Edit Work Order')+'</button>';
 }
 export function workEntryControls(order,entry,active=entryEditing(order)){
- if(!active)return '';
  const target=' data-workorder-id="'+esc(order.id)+'"';
- const edit=canEditEntry(order,entry)?'<button class="secondary small"'+target+' data-entry-edit="'+esc(entry.id)+'">Edit</button>':'';
+ const ownTime=canEditOwnTime(order,entry)?'<div data-own-time-wrap hidden><button type="button" class="secondary small"'+target+' data-own-time-edit="'+esc(entry.id)+'">Edit hours or date</button></div>':'';
+ if(!active||!isAdmin())return ownTime;
+ const edit=canEditEntry(order,entry)?'<button class="secondary small"'+target+' data-entry-edit="'+esc(entry.id)+'">Edit entry</button>':
+  canAdminNote(order,entry)?'<button class="secondary small"'+target+' data-admin-entry-note="'+esc(entry.id)+'">Edit note</button>':'';
  const remove=canRemoveEntry(order,entry)?'<button class="danger small" aria-label="Remove journal entry"'+target+' data-entry-remove="'+esc(entry.id)+'">×</button>':'';
- return edit||remove?'<div class="actions">'+edit+remove+'</div>':'';
+ return ownTime+((edit||remove)?'<div class="actions">'+edit+remove+payrollCorrectionControls(entry)+'</div>':'');
 }
-function editEntry(order,entry){
+function editAdminNote(order,entry){
+ return modal('Edit work-order note',f('note','Journal note',{textarea:true,required:true,value:entry.journalNote??entry.description}),
+  patch=>send('entry.editAdminNote',{...patch,workorderId:order.id,entryId:entry.id,revision:entry.journalNoteRevision||''}),
+  '<p>This changes the journal note only. Approved payroll and invoices are not changed.</p>');
+}
+function editEntry(order,entry,ownTime=false){
  const scoped=order.changes?.find(change=>change.id===entry.changeId);
  const part=entry.type==='material';
  const available=data.catalog.filter(item=>item.type===entry.type&&(
@@ -65,19 +78,19 @@ function editEntry(order,entry){
   )));
  if(!available.some(item=>item.id===entry.catalogId))available.unshift({id:entry.catalogId,name:entry.name});
  available.sort((a,b)=>a.name.localeCompare(b.name,undefined,{numeric:true,sensitivity:'base'}));
- const values=part&&entry.changeId?'':f('catalogId',part?'Part':'Service type',{
+ const values=ownTime||part&&entry.changeId?'':f('catalogId',part?'Part':'Service type',{
   select:available.map(item=>[item.id,item.name]),required:true,value:entry.catalogId
  });
  const timed=entry.startTime&&entry.endTime;
  const quantity=timed?'<div class="grid2">'+f('startTime','Start',{type:'time',required:true,value:entry.startTime})+
   f('endTime','End',{type:'time',required:true,value:entry.endTime})+'</div>':
   f('quantity',entry.type==='material'?'Quantity':'Hours',{type:'number',min:0.001,step:'any',value:entry.quantity,required:true});
- modal('Edit work-order entry',values+f('date','Date',{type:'date',required:true,value:entry.date})+quantity+
-  (entry.type==='travel'?travelEntryFields(f,entry):'')+
+ modal(ownTime?'Edit my time':'Edit work-order entry',values+f('date','Date',{type:'date',required:true,value:entry.date})+quantity+
+  (entry.type==='travel'&&!ownTime?travelEntryFields(f,entry):'')+
   f('description',entry.type==='material'?'Notes':'What did you work on?',{textarea:true,required:entry.type!=='material',value:entry.journalNote??entry.description}),
-  patch=>send('entry.update',{...patch,...(entry.type==='travel'?travelEntryPayload(patch):{}),workorderId:order.id,entryId:entry.id,revision:entry.revision||''}),
-  '<p>Changing the service uses its applicable rate and keeps the recorded hours unless you edit them. Changes affect work-order totals. A submitted work order will be reviewed again.</p>');
- if(entry.type==='travel')bindTravelEntryFields(document.querySelector('#actionForm'),{isTravel:()=>true,hasSignedRate:()=>!!scoped});
+  patch=>send(ownTime?'entry.editOwnTime':'entry.update',{...patch,...(entry.type==='travel'&&!ownTime?travelEntryPayload(patch):{}),workorderId:order.id,entryId:entry.id,revision:entry.revision||''}),
+  ownTime?'<p>Update your own hours and notes. Changes to reviewed time send the work order back for review.</p>':'<p>Changing the service uses its applicable rate and keeps the recorded hours unless you edit them. Changes affect work-order totals. A submitted work order will be reviewed again.</p>');
+ if(entry.type==='travel'&&!ownTime)bindTravelEntryFields(document.querySelector('#actionForm'),{isTravel:()=>true,hasSignedRate:()=>!!scoped});
 }
 function removeEntry(order,entry){
  modal('Remove work-order entry',f('reason','Why is this entry wrong?',{required:true,textarea:true}),
@@ -122,7 +135,7 @@ export async function readReceiptPhoto(action,payload){
 }
 function viewReceipt(order,id){return readReceiptPhoto('receipt.read',{workorderId:order.id,id});}
 document.addEventListener('click',event=>{
- const button=event.target.closest('[data-entry-mode],[data-entry-edit],[data-entry-remove],[data-receipt-add],[data-receipt-view]');
+ const button=event.target.closest('[data-entry-mode],[data-entry-edit],[data-entry-remove],[data-receipt-add],[data-receipt-view],[data-own-time-edit],[data-admin-entry-note]');
  if(!button||practiceMode)return;
  const order=wo(button.dataset.entryMode||button.dataset.workorderId||button.dataset.receiptAdd);
  if(!order)return;
@@ -136,8 +149,11 @@ document.addEventListener('click',event=>{
  }
  if(button.dataset.receiptAdd&&can('workorders.view')&&can('receipt.add')&&order.approvedAt)return addReceipt(order);
  if(button.dataset.receiptView&&can('workorders.view')&&can('receipt.read'))return viewReceipt(order,button.dataset.receiptView);
- const entry=order.entries.find(row=>row.id===(button.dataset.entryEdit||button.dataset.entryRemove));
- if(!entry||!entryEditing(order))return;
+ const entry=order.entries.find(row=>row.id===(button.dataset.entryEdit||button.dataset.entryRemove||button.dataset.ownTimeEdit||button.dataset.adminEntryNote));
+ if(!entry)return;
+ if(button.dataset.ownTimeEdit&&button.closest('[data-own-time-wrap]:not([hidden])')&&canEditOwnTime(order,entry))return editEntry(order,entry,true);
+ if(!entryEditing(order)||!isAdmin())return;
+ if(button.dataset.adminEntryNote&&canAdminNote(order,entry))return editAdminNote(order,entry);
  if(button.dataset.entryEdit&&canEditEntry(order,entry))return editEntry(order,entry);
  if(button.dataset.entryRemove&&canRemoveEntry(order,entry))return removeEntry(order,entry);
 });

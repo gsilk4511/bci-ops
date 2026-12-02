@@ -1,3 +1,8 @@
+# 0.10.31 — Journal-first work orders and payroll corrections
+
+- Field journal first with compact single-row filters; approved scope, primary contact and project link above receipts. Keep the signature on the printable record; hide it on screen. Move Add Change Order to Actions and omit empty change orders.
+- Admin Edit Work Order and staff Edit Time have separate controls. For approved unpaid, unsubmitted payroll, unlock the period from the row, then review and relock after editing. Prior approvals remain in history.
+
 # 0.10.30 — Work order editing and reopen
 
 - Actions → Edit Work Order no longer depends on existing editable journal entries when order details can be edited. Admins can use Actions → Undo Closeout directly on eligible work orders.

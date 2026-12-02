@@ -549,6 +549,15 @@ function databaseCell(value){
  return `<span class="database-value">${esc(parsed)}</span>`;
 }
 let payrollDraft=null;
+document.addEventListener('click',event=>{
+ const button=event.target.closest('[data-relock-payroll]');
+ if(!button||practiceMode||me?.role!=='admin'||!can('payroll.view')||!can('payroll.approve'))return;
+ const period=(data.payrollCorrectionPeriods||[]).find(row=>row.id===button.dataset.relockPayroll);
+ if(!period)return;
+ view='payroll';selectedWO=null;selectedProject=null;payrollDraft=null;render();
+ const form=$('#payrollPeriod');
+ if(form){form.elements.start.value=period.start;form.elements.end.value=period.end;form.requestSubmit();}
+});
 const hoursLabel=n=>Number(n||0).toFixed(2);
 function payrollDetail(entries){
  return table(['Date','Employee','Project / work order','Category','Hours','Notes'],entries.map(e=>
@@ -562,7 +571,7 @@ function showPayrollReview(result){
   <form id="payrollApprove">${table(['Employee','Work','Travel','Shop','Worked','PTO','Sick','Holiday','Confirm OT hours'],result.rows.map((row,i)=>
   `<tr><td>${esc(row.employee)}</td>${['work','travel','shop','worked','pto','sick','holiday'].map(k=>`<td>${hoursLabel(row[k])}</td>`).join('')}
   <td><input aria-label="Overtime for ${esc(row.employee)}" name="ot${i}" type="number" required min="0" max="${row.worked}" step="0.01" placeholder="0.00"></td></tr>`))}
-  ${can('payroll.approve')&&result.rows.length&&!result.issues.length?f('payDate','Pay date',{type:'date',required:true})+'<button class="primary" type="submit">Approve and lock period</button>':''}</form>
+  ${can('payroll.approve')&&result.rows.length&&!result.issues.length?f('payDate','Pay date',{type:'date',required:true,value:(data.payrollCorrectionPeriods||[]).find(row=>row.start===result.start&&row.end===result.end)?.payDate})+'<button class="primary" type="submit">Approve and lock period</button>':''}</form>
   <details><summary>Supporting time entries (${result.entries.length})</summary>${payrollDetail(result.entries)}</details>`;
 }
 const csvValue=value=>'"'+String(value??'').replace(/^[=+\-@\t\r]/,"'$&").replaceAll('"','""')+'"';
@@ -1231,7 +1240,7 @@ document.addEventListener('keydown',event=>{
 });
 document.addEventListener('click',event=>{
  if(!journalNoteEditor?.pending())return;
- if(!event.target.closest('[data-nav],[data-project],[data-wo],[data-client-portal],[data-entry-mode],[data-open],[data-assign-price],[data-change],[data-cal-schedule],.bci-cal-back,#signOut,#testPermissions,[data-delete-workorder]'))return;
+ if(!event.target.closest('[data-nav],[data-project],[data-wo],[data-client-portal],[data-entry-mode],[data-own-time-edit],[data-admin-entry-note],[data-entry-edit],[data-entry-remove],[data-reopen-payroll],[data-relock-payroll],[data-open],[data-assign-price],[data-change],[data-cal-schedule],.bci-cal-back,#signOut,#testPermissions,[data-delete-workorder]'))return;
  event.preventDefault();event.stopImmediatePropagation();
  show('Save or undo your journal note changes first.',true);
 },true);

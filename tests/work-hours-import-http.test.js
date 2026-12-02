@@ -41,7 +41,7 @@ test('authenticated work-order import previews, writes to the journal, preserves
   assert.deepEqual(stored.workorders[0].entries.map(x=>[x.name,x.employeeEmail,x.cost,x.rate]),
    [['App Development',email,42,0],['App Testing',email,42,0]]);
   assert.equal(stored.catalog.filter(x=>x.id.startsWith('bci-app-')).length,2);
-  assert.equal((await fetch(base+'/api/health').then(r=>r.json())).release,'0.10.30');
+  assert.equal((await fetch(base+'/api/health').then(r=>r.json())).release,'0.10.31');
   for(const asset of ['work-hours-import','full-refresh']){
    const r=await fetch(base+'/modules/'+asset+'.js');assert.equal(r.status,200);assert.match(r.headers.get('cache-control'),/no-store/);
   }

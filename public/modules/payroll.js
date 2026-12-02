@@ -29,7 +29,23 @@ document.addEventListener('click',event=>{
   `<p>${esc(run.start)} through ${esc(run.end)}. This records confirmation only and does not send a payment.</p>`);
 });
 
-const canReopen=run=>!practiceMode&&me?.role==='admin'&&can('payroll.view')&&can('payroll.approve')&&!run?.paidAt;
+const canCorrect=()=>!practiceMode&&me?.role==='admin'&&can('payroll.view')&&can('payroll.approve');
+const canReopen=run=>canCorrect()&&!run?.paidAt;
+export function payrollCorrectionControls(entry){
+ if(!canCorrect()||!['labor','travel'].includes(entry.type)||entry.payrollExcluded)return '';
+ const covers=run=>entry.date>=run.start&&entry.date<=run.end;
+ const locked=(data.payrollRuns||[]).find(covers);
+ if(locked)return locked.paidAt?'<span class="muted tiny">Payroll paid; use a payroll adjustment.</span>':
+  '<button type="button" class="secondary small" data-reopen-payroll="'+esc(locked.id)+'">Unlock Payroll</button>';
+ return '';
+}
+export function payrollRelockControls(order){
+ if(!canCorrect())return '';
+ const dateOfTime=row=>row&&['labor','travel'].includes(row.type)&&!row.payrollExcluded?row.date:'';
+ const dates=new Set([...order.entries.map(dateOfTime),...(order.entryHistory||[]).flatMap(row=>[dateOfTime(row.before),dateOfTime(row.after)])]);
+ return (data.payrollCorrectionPeriods||[]).filter(run=>[...dates].some(date=>date>=run.start&&date<=run.end))
+  .map(run=>'<button type="button" class="secondary small" data-relock-payroll="'+esc(run.id)+'">Review &amp; Relock Payroll · '+esc(run.start)+' to '+esc(run.end)+'</button>').join('');
+}
 document.addEventListener('click',event=>{
  const button=event.target.closest('[data-reopen-payroll]');
  if(!button)return;

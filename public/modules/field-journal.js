@@ -18,6 +18,7 @@ export function fieldJournal(entries,email,renderRow,empty){
     <button type="button" class="secondary small" data-journal-filter="all" aria-pressed="true">All entries</button>
     <button type="button" class="secondary small" data-journal-filter="mine" aria-pressed="false">My entries <span class="journal-count">${owned}</span></button>
    </div>
+   <span class="field-journal-divider" aria-hidden="true">|</span>
    <div role="tablist" aria-label="Journal entry type" class="field-journal-types">
     ${sections.map(([key,label])=>`<button type="button" class="secondary small" role="tab" id="field-journal-tab-${key}" aria-controls="field-journal-panel-${key}" aria-selected="${key===primary}" tabindex="${key===primary?0:-1}" data-journal-tab="${key}">${label} <span class="journal-count" data-journal-count>${entries.filter(row=>row.type===key).length}</span></button>`).join('')}
    </div>

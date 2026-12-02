@@ -98,6 +98,16 @@ export function visibleState(current,role,permissions) {
  if(has('reports.view')&&!has('pricing.view')&&!has('inventory.view')&&!has('workorders.view'))
   state.catalog=state.catalog.map(item=>({id:item.id,name:item.name,type:item.type}));
  delete state.payrollReopened;
+ delete state.payrollCorrectionPeriods;
+ if(role==='admin'&&has('payroll.view')&&has('payroll.approve')){
+  const active=current.payrollRuns||[];
+  const seen=new Set();
+  state.payrollCorrectionPeriods=(current.payrollReopened||[]).slice().reverse().filter(run=>{
+   const key=run.start+'|'+run.end;
+   if(seen.has(key)||active.some(lock=>lock.start<=run.end&&run.start<=lock.end))return false;
+   seen.add(key);return true;
+  }).map(({id,start,end,payDate})=>({id,start,end,payDate}));
+ }
  delete state.payrollNames;
  if(!has('payroll.view'))delete state.payrollRuns;
  else {

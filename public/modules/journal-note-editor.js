@@ -10,6 +10,7 @@ export function wireJournalNoteEditor(root,order,saveNote){
   row:form.closest('[data-journal-note-row]'),
   entry:order.entries.find(entry=>entry.id===form.dataset.journalNoteEditor),
  }));
+ const timeControls=[...root.querySelectorAll('[data-own-time-wrap]')];
  let editing=false;
  const original=entry=>(entry.journalNote??entry.description??'').replace(/\r\n?/g,'\n');
  const dirty=row=>row.input.value.trim()!==original(row.entry).trim();
@@ -21,13 +22,14 @@ export function wireJournalNoteEditor(root,order,saveNote){
    return;
   }
   editing=!editing;
-  toggle.textContent=editing?'Done Editing':'Edit Notes';
+  toggle.textContent=editing?'Done Editing Time':'Edit Time';
   toggle.setAttribute('aria-pressed',String(editing));
+  for(const wrapper of timeControls)wrapper.hidden=!editing;
   for(const row of controls){
    row.form.hidden=!editing;
    if(!editing){row.error.hidden=true;row.input.value=original(row.entry);}
   }
-  announce(editing?'Only your notes are editable. Save each changed note, then choose Actions → Done Editing.':'');
+  announce(editing?'Edit your own unlocked hours or save a note inline. Choose Actions → Done Editing Time when done.':'');
   if(editing){
    hint.scrollIntoView?.({block:'nearest'});
    const visible=controls.find(row=>!row.row.hidden&&!row.row.closest('[data-journal-panel]')?.hidden);

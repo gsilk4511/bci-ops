@@ -241,7 +241,7 @@ const aliases={
  'project.schedule':'project.update','workorder.schedule':'workorder.update',
  'workorder.undoCloseout':'workorder.return',
  'inventory.commitFieldPurchase':'inventory.receive','inventory.receiptRead':'inventory.view',
- 'entry.materialDraft':'entry.add','entry.editNote':'entry.update','estimate.rates':'estimates.view','estimate.agreement':'estimates.view','estimate.planAttach':'estimate.update',
+ 'entry.materialDraft':'entry.add','entry.editNote':'entry.update','entry.editOwnTime':'entry.update','entry.editAdminNote':'entry.update','estimate.rates':'estimates.view','estimate.agreement':'estimates.view','estimate.planAttach':'estimate.update',
  'payroll.preview':'payroll.view','payroll.markPaid':'payroll.approve','mail.assign':'mail.intake','mail.sync':'mail.intake','clock.out':'clock.in','clock.cancel':'clock.in'
 };
 export function authorizePermission(action,role,permissions,data) {

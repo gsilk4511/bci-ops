@@ -450,10 +450,13 @@ export function applyAction(state, action, data={}, actor={email:'system'}) {
       const purchase={id:id('purchase'),at:now(),date:text(data.date||now().slice(0,10),'Date',10),vendor:text(data.vendor,'Vendor'),catalogId:null,quantity:1,unitCost:nonneg(data.amount,'Amount'),location:'',card:text(data.card||'Unspecified card','Card',100),reference:String(data.reference||'').slice(0,100),category:text(data.category||'Other','Category',60)};
       state.purchases.unshift(purchase);event(state,action,purchase.id,`${purchase.vendor} — ${purchase.category}`);result=purchase;break;
     }
+    case 'entry.editAdminNote':
     case 'entry.editNote': {
       const wo=woFor(state,data.workorderId);
       const entry=find(wo.entries,data.entryId,'Field journal entry');
-      if(!wo.approvedAt||!ownsJournalNote(entry,actor.email))throw Error('You can only edit your own notes on a released work order');
+      if(action==='entry.editAdminNote'){
+        if(!wo.approvedAt||actor.role!=='admin'||!['labor','travel'].includes(entry.type))throw Error('Administrator access required to edit this journal note');
+      }else if(!wo.approvedAt||!ownsJournalNote(entry,actor.email))throw Error('You can only edit your own notes on a released work order');
       if((entry.journalNoteRevision||'')!==data.revision)throw Error('This note changed. Refresh the work order and try again');
       // Note overlay is journal-only; neither the approved payroll row nor billing snapshot changes.
       const old=structuredClone(entry);
@@ -462,13 +465,23 @@ export function applyAction(state, action, data={}, actor={email:'system'}) {
       logEntryChange(state,wo,action,actor,old,entry);
       result={id:entry.id,journalNote:entry.journalNote,journalNoteRevision:entry.journalNoteRevision};break;
     }
+    case 'entry.editOwnTime':
     case 'entry.update':
     case 'entry.remove': {
       const wo=woFor(state,data.workorderId);
-      return editWorkEntry(state,wo,action,data,actor,entry=>addWorkEntry(state,wo,{
-        type:entry.type,catalogId:data.catalogId||entry.catalogId,date:data.date,
+      const ownTime=action==='entry.editOwnTime';
+      if(ownTime){
+        const entry=find(wo.entries,data.entryId,'Field journal entry');
+        const email=employeeKey(attributedEmail(entry)||(String(entry.tech||'').includes('@')?entry.tech:''));
+        if(!['labor','travel'].includes(entry.type)||!email||email!==employeeKey(actor.email))throw Error('You can only edit your own time');
+        if(!data.date)throw Error('Enter a valid date');
+        if(Boolean(entry.startTime&&entry.endTime)!==Boolean(data.startTime&&data.endTime)||Boolean(data.startTime)!==Boolean(data.endTime))throw Error('Use the original entry’s timing method');
+        if(!data.startTime&&Number(data.quantity)>24)throw Error('Enter no more than 24 hours per day');
+      }
+      return editWorkEntry(state,wo,ownTime?'entry.update':action,data,actor,entry=>addWorkEntry(state,wo,{
+        type:entry.type,catalogId:ownTime?entry.catalogId:data.catalogId||entry.catalogId,date:data.date,
         startTime:data.startTime,endTime:data.endTime,quantity:data.quantity,
-        description:data.description,sharedTravel:data.sharedTravel,travelBilling:data.travelBilling,travelCharge:data.travelCharge,changeId:entry.changeId,location:entry.stockLocation
+        description:data.description,sharedTravel:ownTime?undefined:data.sharedTravel,travelBilling:ownTime?undefined:data.travelBilling,travelCharge:ownTime?undefined:data.travelCharge,changeId:entry.changeId,location:entry.stockLocation
       },actor,entry));
     }
     case 'receipt.add': return saveWorkReceipt(state,woFor(state,data.workorderId),data,actor);

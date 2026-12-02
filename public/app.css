@@ -888,3 +888,12 @@ button.fleet-mini:hover{border-color:var(--fleet-text);box-shadow:0 4px 16px #00
  #bciPrintDocument .invoice-print-description {page-break-inside:auto;break-inside:auto}
  #bciPrintDocument .invoice-print-description .ticket-text {orphans:2;widows:2}
 }
+
+/* Compact journal navigation: ownership | entry type. */
+.field-journal-controls{display:flex;align-items:center;gap:6px;overflow-x:auto;max-width:100%}
+.field-journal-types,.field-journal-ownership{flex:none;flex-wrap:nowrap;gap:4px}
+.field-journal-controls button{min-height:32px;padding:3px 7px;font-size:.78rem;white-space:nowrap}
+.field-journal-divider{color:var(--muted);flex:none;user-select:none}
+.work-scope-contact{font-size:.875rem;margin:.5rem 0}
+.field-journal-entry [data-own-time-wrap][hidden]{display:none}
+.work-order-detail-columns>div{min-width:0}

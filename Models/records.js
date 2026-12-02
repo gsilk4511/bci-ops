@@ -212,6 +212,7 @@ export function handleRecordAction(state,action,data,actor){
   patch.site=requiredText(data.site,'Jobsite');
   patch.po=String(data.po||'').trim().slice(0,80);
  }else if(kind==='workorder'){
+  if(actor?.role!=='admin')throw Error('Administrator access is required to edit the work order.');
   if(record.invoice||['invoiced','paid'].includes(record.status)||(state.projectInvoices||[]).some(invoice=>invoice.orders?.some(row=>row.id===record.id||row.workorderId===record.id)))
    throw Error('An invoice already contains this work order; use the invoice correction process.');
   if(record.closeout)throw Error('Undo the work-order closeout before editing its details.');

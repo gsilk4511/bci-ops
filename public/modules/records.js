@@ -51,7 +51,7 @@ function showRows(){
   confirmDelete(kind,rows.filter(row=>ids.includes(row.id)));
  });
 }
-export const canEditWorkorderDetails=row=>Boolean(row)&&editGrant('workorder')&&can('workorders.view')&&
+export const canEditWorkorderDetails=row=>Boolean(row)&&me?.role==='admin'&&editGrant('workorder')&&can('workorders.view')&&
  !row.closeout&&!row.invoice&&!row.billingHidden&&!['invoiced','paid'].includes(row.status);
 const workorderScopeLocked=row=>Boolean(row.approval||row.approvedAt||row.entries?.length);
 export function editRecord(kind,row){

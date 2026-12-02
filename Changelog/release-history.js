@@ -3,6 +3,7 @@
 const section = (title, ...items) => ({title, items});
 const release = (version, title, summary, ...sections) => ({version, title, summary, sections});
 const releaseDates={
+ '0.10.31':'2026-12-02',
  '0.10.30':'2026-12-02',
  '0.10.29':'2026-12-02',
  '0.10.28':'2026-12-02',
@@ -90,6 +91,7 @@ Object.assign(releaseDates, {
 });
 // Owner time modeled from the release timeline; no previously reported total used.
 const developmentMinutes={
+ "0.10.31": 0,
  "0.10.30": 0,
  "0.10.29": 0,
  "0.10.28": 0,
@@ -191,6 +193,9 @@ const developmentMinutes={
  "Pilot": 185
 };
 export const releases = [
+ release('0.10.31','Journal-first work orders and payroll corrections','Keep field work front and center, with separate admin and staff editing.',
+  section('Work Orders','Compact journal filters, scope above receipts, and no empty Change Orders card.','Move Add Change Order to Actions and hide the stored signature on screen.','Admins edit work orders; staff edit their own time and notes.'),
+  section('Payroll','Unlock an unpaid, unsubmitted pay period from an affected time row.','Review corrected hours and approve again to relock. Paid periods and billed work stay protected.')),
  release('0.10.30','Work order editing and reopen','Restore editing and reopen eligible work orders from their Actions menu.',
   section('Work Orders','Edit Work Order is available even before any journal entries exist when the user can edit order details.','Admins can undo a submitted or reviewed closeout from the work order. The prior submission stays in history; invoiced work and approved payroll stay protected.')),
  release('0.10.29','Consistent invoice print layout','All four invoice options print metadata above a full-width description.',

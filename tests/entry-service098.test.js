@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {seed,applyAction} from '../Models/lib.js';
+import {payrollPreview} from '../Models/payroll.js';
+import {visibleState} from '../Models/visibility.js';
 import {authorizePermission} from '../Models/permissions.js';
 
 const tech={email:'worker@example.invalid',role:'tech'};
@@ -125,4 +127,42 @@ test('open work orders can edit details even before entries exist, but signed sc
  delete state.projectInvoices;
  order.status='paid';
  assert.throws(()=>update(),/invoice already contains/i);
+});
+
+test('own-time action rejects other workers and preserves the original service and billing policy',()=>{
+ const {order,run,logged,patch}=fixture(), row=logged();
+ const edit=patch(row,{endTime:'10:00',description:'Corrected own hours'});
+ assert.throws(()=>run('entry.editOwnTime',edit,admin),/only edit your own time/i);
+ run('entry.editOwnTime',edit);
+ assert.deepEqual([order.entries[0].catalogId,order.entries[0].rate,order.entries[0].quantity,order.entries[0].description],
+  [row.catalogId,row.rate,3,'Corrected own hours']);
+ assert.throws(()=>run('entry.editAdminNote',{...edit,note:'No access'},tech),/administrator/i);
+});
+
+test('admin unlocks an unpaid period, changes a reviewed row, and relocks after payroll review',()=>{
+ const {state,order,run,logged,patch}=fixture(), row=logged();
+ const payrollAdmin={...admin,permissions:['payroll.view','payroll.approve']};
+ const period={start:date,end:date,payDate:'2026-11-20'};
+ const approve=hours=>{
+  const preview=payrollPreview(state,period.start,period.end);
+  assert.equal(preview.rows[0].work,hours);
+  return run('payroll.approve',{...period,revision:preview.revision,overtime:{[tech.email]:0}},payrollAdmin);
+ };
+ run('workorder.close');run('workorder.review',{},admin);
+ const prior=approve(2);
+ const edit=patch(row,{catalogId:row.catalogId,endTime:'10:00'});
+ assert.throws(()=>run('entry.update',edit,admin),/pay period/i);
+ assert.throws(()=>run('payroll.reopen',{id:prior.id,confirmation:'REOPEN',reason:'Correction'},payrollAdmin),/not been submitted or paid/i);
+ run('payroll.reopen',{id:prior.id,confirmation:'REOPEN',unpaid:'unpaid',reason:'Correction'},payrollAdmin);
+ assert.deepEqual(visibleState(state,'admin',['workorders.view','payroll.view','payroll.approve']).payrollCorrectionPeriods,
+  [{id:prior.id,...period}]);
+ assert.equal(visibleState(state,'tech',['workorders.view','payroll.view','payroll.approve']).payrollCorrectionPeriods,undefined);
+ run('entry.update',edit,admin);
+ assert.equal(order.status,'ready-for-review');
+ const renewed=approve(3);
+ assert.notEqual(renewed.id,prior.id);
+ assert.deepEqual(visibleState(state,'admin',['workorders.view','payroll.view','payroll.approve']).payrollCorrectionPeriods,[]);
+ assert.equal(state.payrollReopened[0].rows[0].work,2);
+ run('payroll.markPaid',{id:renewed.id,confirmation:'paid'},payrollAdmin);
+ assert.throws(()=>run('payroll.reopen',{id:renewed.id,confirmation:'REOPEN',unpaid:'unpaid',reason:'Correction'},payrollAdmin),/cannot be reopened/i);
 });

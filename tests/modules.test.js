@@ -36,7 +36,7 @@ test('each tab module links and renders with shared live state',async()=>{
  await entry.link((specifier,ref)=>load(path.resolve(path.dirname(ref.identifier),specifier)));
  await entry.evaluate();
  const state=seed();
- state.me={role:'admin',email:'test',permissions:effectivePermissions(state,{email:'test'},'admin')};
+ state.me={role:'admin',email:'sample.tech@example.invalid',permissions:effectivePermissions(state,{email:'test'},'admin')};
  state.pricingOverview=pricingOverview(state,state.me.permissions);
  state.permissionGroups=permissionGroups;state.modulePermissions=modulePermissions;
  context.injectTestData(state);
@@ -152,13 +152,20 @@ test('each tab module links and renders with shared live state',async()=>{
   quantity:1.2345,unit:'box',rate:0,name:'Boxes',technicianIcon:'rj45',createdBy:'someone-else@example.invalid',journalNote:undefined}]};
  const journal=entry.namespace.detail(journalOrder);
  assert.match(journal,/field-journal-meta[\s\S]*?Date:<\/dt><dd><time datetime="2026-11-16">11\/16\/26<\/time>[\s\S]*?Tech:<\/dt>[\s\S]*?sample\.tech@example\.invalid[\s\S]*?Qty:<\/dt><dd>8\.33 hr[\s\S]*?Charge:<\/dt>[\s\S]*?\$791\.67[\s\S]*?<\/dl>[\s\S]*?field-journal-work">Cable technician<\/strong><span class="ticket-text field-journal-note" data-journal-note-text>First line\nSecond line &lt;sample&gt;/);
- assert.match(journal,/id="workorderActionsPanel"[\s\S]*?data-journal-note-mode[^>]*>Edit Notes/);
+ assert.match(journal,/id="workorderActionsPanel"[\s\S]*?data-journal-note-mode[^>]*>Edit Time/);
  assert.match(journal,/data-journal-note-editor="layout-1" hidden[\s\S]*?type="submit" hidden>Save/);
  assert.doesNotMatch(journal,/data-journal-note-editor="layout-2"|data-open="entry-note"/);
  assert.match(journal,/data-entry-mode="wo_demo">Edit Work Order/);
  assert.doesNotMatch(journal,/data-entry-edit=/);
  const menuOrder={...journalOrder,entries:[],closeout:null,invoice:null};
  assert.match(entry.namespace.detail(menuOrder),/data-entry-mode="wo_demo">Edit Work Order/);
+ assert.ok(journal.indexOf('Original field journal')<journal.indexOf('Approved scope'));
+ assert.ok(journal.indexOf('Approved scope')<journal.indexOf('Receipts'));
+ assert.match(journal,/Approved scope[\s\S]*work-scope-contact[\s\S]*Open project/);
+ assert.match(journal,/field-journal-divider[^>]*>\|/);
+ assert.doesNotMatch(journal,/<h2>Change orders/);
+ assert.match(journal,/id="workorderActionsPanel"[\s\S]*Add Change Order/);
+ assert.match(entry.namespace.detail({...menuOrder,approval:{at:'2026-11-16T12:00:00Z',signedBy:'Sample',signatureData:'sample-signature'}}),/signed-image print-only/);
  const submitted={...menuOrder,status:'ready-for-review',closeout:{at:'2026-11-17T10:00:00Z',reviewedAt:'2026-11-18T10:00:00Z'}};
  assert.match(entry.namespace.detail(submitted),/id="workorderActionsPanel"[\s\S]*data-open="workorder-undo-closeout">Undo Closeout/);
  assert.doesNotMatch(entry.namespace.detail({...submitted,entries:[{...journalEntry,payrollLocked:true}]}),/data-open="workorder-undo-closeout"/);
@@ -166,7 +173,9 @@ test('each tab module links and renders with shared live state',async()=>{
  const menuMe=state.me;
  state.me={...menuMe,role:'office'};
  context.injectTestData(state);
- assert.doesNotMatch(entry.namespace.detail(submitted),/data-open="workorder-undo-closeout"/);
+ assert.doesNotMatch(entry.namespace.detail(submitted),/data-open="workorder-undo-closeout"|data-entry-mode=/);
+ assert.match(entry.namespace.detail(journalOrder),/data-own-time-edit="layout-1"/);
+ assert.doesNotMatch(entry.namespace.detail(journalOrder),/data-own-time-edit="layout-2"/);
  state.me=menuMe;context.injectTestData(state);
 
  assert.match(journal,/1\.2345 box/);
