@@ -44,6 +44,8 @@ import { testingPage } from './modules/database-testing.js';
 import { detail, canUndoWorkorderCloseout } from './modules/work-order-detail.js';
 import {wireFieldJournal} from './modules/field-journal.js';
 import {wireJournalNoteEditor} from './modules/journal-note-editor.js';
+import {addWorkOrderEmail} from './modules/work-order-email.js';
+import {invoiceHandoffText} from './modules/invoice-handoff-text.js';
 import {wireWorkorderActions} from './modules/work-order-actions.js';
 import { projectDetail } from './modules/project-detail.js';
 import { invoiceDocument } from './modules/invoice-document.js';
@@ -104,6 +106,7 @@ const visibleView=id=>id==='invoices'?!practiceMode&&can('invoices.view')&&can('
 const formPermissions={'edit-workorder-details':'workorder.update','workorder-undo-closeout':'workorder.return',customer:'customer.create',contact:'contact.create',project:'project.create','new-project':'project.create','project-contact':'project.contact','clock-setup':'clock.in',
  workorder:'workorder.create',approve:'workorder.approve',change:'change.create','log-time':'entry.add','log-materials':'entry.add','client-markup':'pricing.client','project-rate':'pricing.project','project-invoice':'invoice.group',
  'workorder-print':'workorders.view','project-invoice-print':'invoices.view','legacy-print':'invoices.view',
+ 'invoice-office-handoff':'invoice.group','prepared-invoice-print':'invoice.group','record-prepared-quickbooks':'invoice.group',
  close:'workorder.close',review:'workorder.review','warehouse-receive':'inventory.receive',
  'warehouse-item':'catalog.create',service:'catalog.create',invoice:'invoice.record',payment:'invoice.pay',catalog:'catalog.create',reserve:'settings.reserve'};
 function nav(){
@@ -581,7 +584,7 @@ function payrollExport(run){
  const url=URL.createObjectURL(new Blob([rows.map(row=>row.map(csvValue).join(',')).join('\r\n')],{type:'text/csv;charset=utf-8'}));
  const link=document.createElement('a');link.href=url;link.download='BCI-Payroll-'+run.end+'.csv';link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
-function printDocument(markup,{payroll=false}={}){
+function printDocument(markup,{payroll=false,workOrder=null}={}){
  // Print from an independent document. The active work order never enters
  // the print context, even when the browser delays its print dialog.
  const preview=window.open('','_blank');
@@ -611,30 +614,92 @@ function printDocument(markup,{payroll=false}={}){
    label.append(toggle,' Include supporting entries');toolbar.append(label);
   }
  }
+ if(workOrder&&!practiceMode&&me?.role==='admin'&&!me?.permissionTestMode&&!workOrder.internalTask)
+  addWorkOrderEmail(preview,toolbar,{id:workOrder.id,title:workOrder.title,...data.workOrderEmail});
  document.body.append(toolbar,paper);
  Promise.all([stylesReady,...[...paper.querySelectorAll('img')].map(image=>image.decode().catch(()=>{}))]).then(()=>{button.disabled=false;});
 }
 const invoiceLayouts=[['totals','Total time + total materials'],['crew','Crew time + total materials'],
  ['crew-materials','Crew time + itemized materials'],['itemized','Itemized time + itemized materials']];
-function openProjectInvoice(w,billingStage='progress'){
+const invoicePacketLink=(id,file,label)=>'<a target="_blank" rel="noopener noreferrer" href="'+
+ esc('/api/invoice-packet?id='+encodeURIComponent(id)+'&file='+encodeURIComponent(file))+'">'+esc(label)+'</a>';
+export function openPreparedInvoice(id,{focusNumber=false}={}){
+ if(!can('invoice.group')||!can('invoices.view')||!can('finance.view')||!can('workorders.view')||practiceMode)return;
+ const draft=(data.projectInvoiceDrafts||[]).find(item=>item.id===id);
+ if(!draft)return show('Prepared invoice unavailable. Refresh and try again.',true);
+ const office=data.invoiceOfficeEmail||{};
+ const renderLink=(file,label)=>invoicePacketLink(id,file,label);
+ const handoff=draft.handoff;
+ const sendButton=!handoff?'<button type="button" class="primary" id="sendOfficePacket">Email to Office Admin</button>':'';
+ const message=handoff?.status==='accepted'?'Sent to '+handoff.to+' (accepted by the mail server).':
+  handoff?'Office email is pending or unconfirmed. Check with the office before resending.':
+  office.enabled?'Ready for the office.':'Office email isn’t configured. Download the PDFs to hand them off manually.';
+ const discard='<button type="button" class="secondary" id="discardPreparedInvoice">Discard BCI Invoice</button>';
+ modal('BCI invoice '+draft.reference,
+  '<div class="notice">'+esc(message)+'</div><div class="actions">'+renderLink('invoice','BCI invoice PDF')+
+  '<button type="button" class="secondary" id="printPreparedInvoice">Print preview</button>'+sendButton+'</div>'+
+  '<h3>Work order attachments</h3><ul>'+draft.snapshot.orders.map(order=>'<li>'+renderLink(order.id,order.title+' · PDF')+'</li>').join('')+'</ul>'+
+  f('number','QuickBooks invoice number',{required:true})+
+  '<p class="muted">Record the number only after creating the invoice in QuickBooks. It is then linked to every work order in this packet.</p>'+discard,
+  values=>send('invoice.link',{id,number:values.number}),
+  '<p>This BCI invoice does not mark work billed. Record the QuickBooks number when the office has it.</p>');
+ $('#actionForm button[type=submit]').textContent='Record QuickBooks Number';
+ $('#printPreparedInvoice').onclick=()=>printDocument(invoiceDocument({...draft.snapshot,bciReference:draft.reference}));
+ $('#discardPreparedInvoice').onclick=()=>{
+  if(window.confirm('Discard this BCI invoice? The work orders stay unbilled. This will not undo an email or any QuickBooks work.'))
+   send('invoice.discard',{id,confirmation:'DISCARD'}).then(()=>{$('#modal').hidden=true;}).catch(error=>show(error.message,true));
+ };
+ if(focusNumber)$('#f_number').focus();
+ if(sendButton)$('#sendOfficePacket').onclick=()=>openInvoiceOfficeHandoff(id);
+}
+function openInvoiceOfficeHandoff(id){
+ if(!can('invoice.group')||!can('invoices.view')||!can('finance.view')||!can('workorders.view')||practiceMode)return;
+ const draft=(data.projectInvoiceDrafts||[]).find(item=>item.id===id);
+ if(!draft)return show('Prepared invoice unavailable. Refresh and try again.',true);
+ const office=data.invoiceOfficeEmail||{};
+ if(draft.handoff)return openPreparedInvoice(id);
+  if(!office.enabled)return show('Configure the office recipient and outgoing mailbox before sending. The PDFs can still be downloaded.',true);
+  const {subject,message}=invoiceHandoffText(draft);
+  modal('Email to Office Admin',
+   '<p><b>To:</b> '+esc(office.to)+'</p><p><b>Subject:</b> '+esc(subject)+'</p>'+
+   '<div class="ticket-text">'+esc(message)+'</div><p><b>Attachments:</b></p><ul><li>'+invoicePacketLink(id,'invoice','BCI invoice PDF')+'</li>'+
+   draft.snapshot.orders.map(order=>'<li>'+invoicePacketLink(id,order.id,order.title+' · PDF')+'</li>').join('')+'</ul>'+
+   '<label><input type="checkbox" name="confirmed" required> I reviewed the recipient and packet.</label>',
+   async values=>{
+    if(!values.confirmed)throw Error('Confirm the invoice packet before sending.');
+    const response=await fetch('/api/invoice-office-email',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id,confirmation:'SEND'})});
+    const body=await response.json();
+    if(!response.ok||!body.accepted)throw Error(body.error||'The email server did not confirm acceptance.');
+    await reload().catch(()=>{});
+    show('Invoice packet sent to '+body.to+' (accepted by the mail server).');
+    setTimeout(()=>openPreparedInvoice(id),0);
+   });
+  $('#actionForm button[type=submit]').textContent='Send Invoice Packet';
+}
+function openProjectInvoice(w,billingStage='progress',{officeHandoff=false}={}){
+ const prepared=(data.projectInvoiceDrafts||[]).find(inv=>inv.workorderIds.includes(w.id));
+ if(prepared)return officeHandoff?openInvoiceOfficeHandoff(prepared.id):openPreparedInvoice(prepared.id);
  const existing=(data.projectInvoices||[]).find(invoice=>invoice.id===w.invoice?.groupId);
  if(existing){printDocument(invoiceDocument(existing));return;}
  const projectRecord=project(w.projectId), payer=customer(projectRecord.customerId);
  if(projectRecord.closedAt)billingStage='final';
- const eligible=data.workorders.filter(order=>order.projectId===w.projectId&&readyForProgress(projectRecord,order));
+ const alreadyPrepared=new Set((data.projectInvoiceDrafts||[]).flatMap(draft=>draft.workorderIds));
+ const eligible=data.workorders.filter(order=>order.projectId===w.projectId&&readyForProgress(projectRecord,order)&&!alreadyPrepared.has(order.id));
  if(!eligible.length){show('Review at least one uninvoiced work order first',true);return;}
  modal(billingStage==='final'?'Prepare final invoice':'Prepare progress invoice',
   '<fieldset class="permission-group"><legend>Reviewed work orders</legend>'+eligible.map(order=>
   `<label><input type="checkbox" name="invoiceOrder" value="${esc(order.id)}" ${order.id===w.id||billingStage==='final'?'checked':''}> ${esc(order.title)}</label>`).join('')+'</fieldset>'+
   f('layout','Customer detail',{select:invoiceLayouts,hint:'Changes what the customer sees. Billable totals stay the same.'})+
   f('depositCredit','Deposit credit applied in QuickBooks',{type:'number',min:0,step:.01,hint:'Apply only a recorded, received deposit.'})+
-  '<div id="invoiceNotes"></div><button class="secondary" id="invoicePreview" type="button">Preview / Print PDF</button>'+
-  f('number','QuickBooks invoice number · enter after creating in QuickBooks',{required:true}),
-  async values=>{
+  '<div id="invoiceNotes"></div><button class="secondary" id="invoicePreview" type="button">Preview / Print PDF</button>',
+  async()=>{
    const draft=buildDraft();
-   await send('invoice.group',{number:values.number,layout:draft.layout,workorderIds:draft.orders.map(o=>o.id),notes:draft.notes,billingStage,depositCredit:draft.depositCredit});
-  },'<p>Choose one or more work orders. Preview the PDF, then enter the QuickBooks invoice number to record billing.</p>');
+   const saved=await send('invoice.prepare',{layout:draft.layout,workorderIds:draft.orders.map(o=>o.id),notes:draft.notes,billingStage,depositCredit:draft.depositCredit});
+   setTimeout(()=>officeHandoff&&data.invoiceOfficeEmail?.enabled?openInvoiceOfficeHandoff(saved.id):openPreparedInvoice(saved.id),0);
+  },officeHandoff?'<p>Create the BCI invoice first. Then review the packet and send it to the office.</p>':
+  '<p>Prepare the BCI invoice now. Enter the QuickBooks number later, after the office creates it.</p>');
  const form=$('#actionForm');
+ form.querySelector('button[type=submit]').textContent='Create BCI Invoice';
  const draftNotes=new Map();
  const selected=()=>eligible.filter(order=>[...form.querySelectorAll('[name=invoiceOrder]:checked')].some(input=>input.value===order.id));
  function buildDraft(){
@@ -644,18 +709,19 @@ function openProjectInvoice(w,billingStage='progress'){
   if(!Number.isFinite(depositCredit)||depositCredit<0||roundMoney(depositCredit)>roundMoney(depositRemaining)||depositCredit>roundMoney(orders.reduce((sum,w)=>sum+bill(w).total,0)))throw Error('Credit exceeds the received deposit or invoice.');
   if(billingStage==='final'&&orders.length!==eligible.length)throw Error('Include all remaining billable orders in the final invoice');
   return {customer:payer.business||payer.name,address:payer.address,project:projectRecord.name,projectNumber:projectRecord.number,po:projectRecord.po,
-   layout:form.elements.layout.value,number:form.elements.number.value,depositCredit,notes:Object.fromEntries(draftNotes),
+   layout:form.elements.layout.value,depositCredit,notes:Object.fromEntries(orders.flatMap(order=>order.entries.map(e=>[e.id,draftNotes.get(e.id)??e.journalNote??e.description]))),
    orders:orders.map(order=>({id:order.id,title:order.title,crew:order.crewSummary||[],
-     entries:order.entries.filter(e=>!e.sharedTravel&&!isInternalCostOnly(e)).map(e=>({...e,description:draftNotes.get(e.id)??e.description}))}))};
+     entries:order.entries.filter(e=>!e.sharedTravel&&!isInternalCostOnly(e)).map(e=>({...e,description:draftNotes.get(e.id)??e.journalNote??e.description}))}))};
  }
  function updateNotes(){
   const details=$('#invoiceNotes');
   details.innerHTML=form.elements.layout.value==='itemized'?'<details><summary>Edit customer-facing descriptions</summary>'+
    selected().flatMap(order=>order.entries.filter(entry=>!entry.sharedTravel&&!isInternalCostOnly(entry))).map(e=>`<label class="field">${esc(e.date)} · ${esc(e.name)}
-     <textarea data-invoice-note="${esc(e.id)}" maxlength="1000">${esc(draftNotes.get(e.id)??e.description)}</textarea></label>`).join('')+'</details>':'';
+     <textarea data-invoice-note="${esc(e.id)}" maxlength="1000">${esc(draftNotes.get(e.id)??e.journalNote??e.description)}</textarea></label>`).join('')+'</details>':'';
  }
  form.addEventListener('change',event=>{if(['invoiceOrder','layout'].includes(event.target.name))updateNotes();});
  form.addEventListener('input',event=>{if(event.target.dataset.invoiceNote)draftNotes.set(event.target.dataset.invoiceNote,event.target.value);});
+ updateNotes();
  $('#invoicePreview').addEventListener('click',()=>{try{printDocument(invoiceDocument(buildDraft()));}catch(error){show(error.message,true);}});
 }
 // The shell selects a screen and binds shared UI controls. Each screen owns its markup.
@@ -1153,8 +1219,17 @@ function openForm(kind,entryId){if(formPermissions[kind]&&!can(formPermissions[k
  case 'log-time':return openWorkEntry(w,false);
  case 'log-materials':return openWorkEntry(w,true);
  case 'close':return modal('Submit completed work order','',()=>send('workorder.close',{workorderId:w.id}),'<div class="notice green">A snapshot of every entry and signed change will be preserved for review.</div>');
- case 'workorder-print':return w&&can('workorders.view')?printDocument(workOrderDocument(w)):undefined;
+ case 'workorder-print':return w&&can('workorders.view')?printDocument(workOrderDocument(w),{workOrder:w}):undefined;
  case 'project-invoice':return can('invoice.group')&&w?openProjectInvoice(w):undefined;
+ case 'invoice-office-handoff':return w?openProjectInvoice(w,undefined,{officeHandoff:true}):undefined;
+ case 'record-prepared-quickbooks':
+ case 'prepared-invoice-print': {
+  if(!w||!can('finance.view')||!can('invoices.view')||w.billingHidden||practiceMode)return;
+  const packet=(data.projectInvoiceDrafts||[]).find(item=>item.workorderIds.includes(w.id));
+  if(!packet)return;
+  if(kind==='record-prepared-quickbooks')return openPreparedInvoice(packet.id,{focusNumber:true});
+  return printDocument(invoiceDocument({...packet.snapshot,bciReference:packet.reference}));
+ }
  case 'project-invoice-print': {
   if(!can('finance.view')||!can('invoices.view')||!w?.invoice?.groupId)return;
   const snapshot=(data.projectInvoices||[]).find(item=>item.id===w.invoice.groupId);

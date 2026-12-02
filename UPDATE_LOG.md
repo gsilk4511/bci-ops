@@ -1,3 +1,15 @@
+# 0.10.34 — Work order billing menu
+
+- Moved invoice workflows and office actions into Billing, just left of Actions. Billing Summary is a journal view, Receipts sit below the journal, and job details are in Approved Scope. The signature stays in the saved record and printable work order, not the live detail view. Removed the separate customer-facing labor summary card.
+
+# 0.10.33 — Project invoice and office packet
+
+- Create a BCI invoice without a QuickBooks number, review the invoice and supporting work-order PDFs, and send the packet and QuickBooks checklist to a configured office recipient. Record the QuickBooks number once on the prepared invoice to link every included work order. Work remains unbilled until that number is recorded.
+
+# 0.10.32 — Email work-order PDF
+
+- Print Work Order → Email PDF lets admins review the exact client-facing attachment, choose a recipient and edit the message. Direct send requires a configured outbound mailbox. Without it, download and attach the PDF in your email app. Invoice and payroll print previews are unchanged.
+
 # 0.10.31 — Journal-first work orders and payroll corrections
 
 - Field journal first with compact single-row filters; approved scope, primary contact and project link above receipts. Keep the signature on the printable record; hide it on screen. Move Add Change Order to Actions and omit empty change orders.

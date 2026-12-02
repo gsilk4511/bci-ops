@@ -74,6 +74,8 @@ export function scopeState(state,actor) {
    (row.orders||[]).length>0&&(row.orders||[]).every(order=>visibleOrders.has(order.id))
   )));
  if(Object.hasOwn(state,'projectInvoices'))view.projectInvoices=invoices;
+ view.projectInvoiceDrafts=has(actor,'invoice.group')&&(state.projectInvoiceDrafts||[]).filter(row=>
+  recordCanAccess(row,'invoices',actor)&&visibleProjects.has(row.projectId)&&row.options.workorderIds.every(id=>visibleOrders.has(id)))||[];
  const visibleInvoices=new Set(invoices.map(row=>row.id));
  if(anyLimited(actor,['customers','projects','workorders','invoices'])){
   view.workorders=(view.workorders||[]).map(order=>{
@@ -171,7 +173,12 @@ export function authorizeRecordAction(state,actor,action,data={}) {
    ensure('projects',data.projectId);
    if(limited(actor,'invoices') || rows(state,'workorders').some(order=>order.projectId===data.projectId&&!rows(scoped,'workorders').some(row=>row.id===order.id)))deny();
  }
- if(action==='invoice.group'){
+ if(['invoice.group','invoice.prepare','invoice.link','invoice.discard'].includes(action)){
+   if(['invoice.link','invoice.discard'].includes(action)){
+    const draft=(scoped.projectInvoiceDrafts||[]).find(row=>row.id===data.id);
+    if(!draft)deny();
+    data=draft.options;
+   }
    if(!Array.isArray(data.workorderIds))deny();
    if(mode(actor,'invoices')==='assigned')deny();
    data.workorderIds.forEach(id=>verifyBilling(rows(state,'workorders').find(row=>row.id===id),data.billingStage==='final'||Number(data.depositCredit)>0));
@@ -215,7 +222,7 @@ export function assignRecord(state,actor,data={}) {
 }
 
 export function stampRecordOwner(action,data,state,result,actor) {
- const area={'customer.create':'customers','project.create':'projects','workorder.create':'workorders','estimate.create':'estimates','invoice.group':'invoices','staff.internal':'workorders'}[action];
+ const area={'customer.create':'customers','project.create':'projects','workorder.create':'workorders','estimate.create':'estimates','invoice.group':'invoices','invoice.link':'invoices','staff.internal':'workorders'}[action];
  if(area&&result?.id){
    const target=rows(state,area).find(row=>row.id===result.id);
    if(target&&!target.createdBy)target.createdBy=actor.email;

@@ -3,6 +3,9 @@
 const section = (title, ...items) => ({title, items});
 const release = (version, title, summary, ...sections) => ({version, title, summary, sections});
 const releaseDates={
+ '0.10.34':'2026-12-02',
+ '0.10.33':'2026-12-02',
+ '0.10.32':'2026-12-02',
  '0.10.31':'2026-12-02',
  '0.10.30':'2026-12-02',
  '0.10.29':'2026-12-02',
@@ -91,6 +94,9 @@ Object.assign(releaseDates, {
 });
 // Owner time modeled from the release timeline; no previously reported total used.
 const developmentMinutes={
+ "0.10.34": 0,
+ "0.10.33": 0,
+ "0.10.32": 0,
  "0.10.31": 0,
  "0.10.30": 0,
  "0.10.29": 0,
@@ -193,6 +199,12 @@ const developmentMinutes={
  "Pilot": 185
 };
 export const releases = [
+ release('0.10.34','Work order billing menu','Keep the field journal and scope in focus while moving office actions to Billing.',
+  section('Work Orders','Billing sits left of Actions and contains eligible invoice, office email, printing, review and payment controls.','Billing summary is a journal view; receipts sit below the journal.','Job details are inside Approved Scope. Signatures remain on file and in standalone work-order print; the detail page shows only a Signed badge.')),
+ release('0.10.33','Project invoice and office packet','Create a BCI invoice before a QuickBooks number is assigned.',
+  section('Invoices','Prepare and save the invoice without marking any work billed.','Email the office the invoice PDF, each work-order PDF, and the QuickBooks checklist.','Record the QuickBooks number once to link every work order in the packet.')),
+ release('0.10.32','Email work-order PDF','Review a client-facing PDF and send it from the work-order print preview.',
+  section('Work Orders','Admins can view and download a PDF or send it after confirming the recipient and attachment.','Direct sending uses a separately configured outbound mailbox; download remains available without it.','Email excludes internal-only time and job costs, and never affects the work order’s status or invoice.')),
  release('0.10.31','Journal-first work orders and payroll corrections','Keep field work front and center, with separate admin and staff editing.',
   section('Work Orders','Compact journal filters, scope above receipts, and no empty Change Orders card.','Move Add Change Order to Actions and hide the stored signature on screen.','Admins edit work orders; staff edit their own time and notes.'),
   section('Payroll','Unlock an unpaid, unsubmitted pay period from an affected time row.','Review corrected hours and approve again to relock. Paid periods and billed work stay protected.')),

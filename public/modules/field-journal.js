@@ -9,8 +9,9 @@ export function isOriginalSubmitter(entry,email){
   email.trim().toLowerCase()===entry.createdBy.trim().toLowerCase();
 }
 
-export function fieldJournal(entries,email,renderRow,empty){
+export function fieldJournal(entries,email,renderRow,empty,{billing}={}){
  const primary=sections.find(([key])=>entries.some(row=>row.type===key))?.[0]||'labor';
+ const tabs=billing?[...sections,['billing','Billing summary']]:sections;
  const owned=entries.filter(row=>isOriginalSubmitter(row,email)).length;
  return `<div class="field-journal" data-field-journal>
   <div class="field-journal-controls no-print">
@@ -19,8 +20,8 @@ export function fieldJournal(entries,email,renderRow,empty){
     <button type="button" class="secondary small" data-journal-filter="mine" aria-pressed="false">My entries <span class="journal-count">${owned}</span></button>
    </div>
    <span class="field-journal-divider" aria-hidden="true">|</span>
-   <div role="tablist" aria-label="Journal entry type" class="field-journal-types">
-    ${sections.map(([key,label])=>`<button type="button" class="secondary small" role="tab" id="field-journal-tab-${key}" aria-controls="field-journal-panel-${key}" aria-selected="${key===primary}" tabindex="${key===primary?0:-1}" data-journal-tab="${key}">${label} <span class="journal-count" data-journal-count>${entries.filter(row=>row.type===key).length}</span></button>`).join('')}
+   <div role="tablist" aria-label="Journal view" class="field-journal-types">
+    ${tabs.map(([key,label])=>`<button type="button" class="secondary small" role="tab" id="field-journal-tab-${key}" aria-controls="field-journal-panel-${key}" aria-selected="${key===primary}" tabindex="${key===primary?0:-1}" data-journal-tab="${key}">${label}${key==='billing'?'':` <span class="journal-count" data-journal-count>${entries.filter(row=>row.type===key).length}</span>`}</button>`).join('')}
    </div>
   </div>
   ${sections.map(([key,label])=>{
@@ -31,6 +32,7 @@ export function fieldJournal(entries,email,renderRow,empty){
     <button type="button" class="secondary no-print" data-journal-more${rows.length>batch?'':' hidden'}>Show more${rows.length>batch?' ('+(rows.length-batch)+' remaining)':''}</button>
    </div>`;
   }).join('')}
+  ${billing?`<div role="tabpanel" tabindex="0" id="field-journal-panel-billing" aria-labelledby="field-journal-tab-billing" data-journal-panel="billing" hidden>${billing}</div>`:''}
  </div>`;
 }
 
@@ -47,6 +49,7 @@ export function wireFieldJournal(region){
    button.setAttribute('aria-selected',String(active));button.tabIndex=active?0:-1;
    const panel=panels.find(item=>item.dataset.journalPanel===key);
    panel.hidden=!active;
+   if(key==='billing')continue; // Always the full order, independent of the ownership filter.
    const limit=limits.get(key)||batch;
    let count=0;
    for(const row of panel.querySelectorAll('[data-journal-owned]')){

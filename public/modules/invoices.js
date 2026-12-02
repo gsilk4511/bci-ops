@@ -1,6 +1,6 @@
 import {entryCharge} from './work-entry-charge.js';
 import {readyForProgress} from './project-billing.js';
-import {data,can,esc,fmt,head,table,bill,project,projectLabel,customer,billingName,openProjectInvoice,printDocument,invoiceDocument,modal,f,send} from '../app.js';
+import {openPreparedInvoice,data,can,esc,fmt,head,table,bill,project,projectLabel,customer,billingName,openProjectInvoice,printDocument,invoiceDocument,modal,f,send} from '../app.js';
 
 function recordedInvoices(){
  const groups=new Map();
@@ -23,9 +23,16 @@ function recordedInvoices(){
 const control=(action,id,label)=>`<button class="secondary small" data-invoice-action="${action}" data-order="${esc(id)}">${label}</button>`;
 
 export function invoicesPage(){
- const ready=data.workorders.filter(order=>readyForProgress(project(order.projectId),order));
+ const drafts=data.projectInvoiceDrafts||[];
+ const preparedIds=new Set(drafts.flatMap(draft=>draft.workorderIds));
+ const ready=data.workorders.filter(order=>!preparedIds.has(order.id)&&readyForProgress(project(order.projectId),order));
  const rows=recordedInvoices();
  return head('Invoices','Billing','Prepare invoice detail, track QuickBooks references, and record payments.')+
+  (drafts.length?'<section class="panel"><h2>BCI invoices awaiting QuickBooks</h2>'+
+   table(['BCI reference','Project','Work orders','Office handoff',''],drafts.map(draft=>`<tr><td>${esc(draft.reference)}</td>
+    <td>${esc(projectLabel(project(draft.projectId)))}</td><td>${draft.workorderIds.length}</td>
+    <td>${draft.handoff?.status==='accepted'?'Sent':draft.handoff?'Check delivery':'Not sent'}</td>
+    <td><button type="button" class="secondary small" data-prepared-invoice="${esc(draft.id)}">Open BCI Invoice</button></td></tr>`))+'</section>':'')+
   '<section class="panel"><h2>Ready to invoice</h2>'+table(['Project','Reviewed work order','Amount',''],ready.map(order=>{
    const parent=project(order.projectId);
    return `<tr><td>${esc(projectLabel(parent))}</td><td>${esc(order.title)}</td><td>${fmt(bill(order).total)}</td><td>${can('invoice.group')?control('create',order.id,'Create invoice'):''}</td></tr>`;
@@ -36,6 +43,8 @@ export function invoicesPage(){
 }
 
 document.addEventListener('click',event=>{
+ const prepared=event.target.closest('[data-prepared-invoice]');
+ if(prepared&&can('invoice.group'))return openPreparedInvoice(prepared.dataset.preparedInvoice);
  const button=event.target.closest('[data-invoice-action]');
  if(!button||!can('invoices.view')||!can('finance.view')||!can('workorders.view'))return;
  const order=data.workorders.find(item=>item.id===button.dataset.order);

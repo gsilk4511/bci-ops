@@ -152,8 +152,8 @@ test('itemized invoice presents a flat travel charge as one trip, while legacy t
   customer:()=>null,detail:()=>'',project:()=>null,table:(_heading,rows)=>rows.join('')};
  const app=new vm.SyntheticModule(Object.keys(appExports),function(){for(const [key,value] of Object.entries(appExports))this.setExport(key,value);},{context});
  const read=name=>new vm.SourceTextModule(readFileSync(new URL('../public/modules/'+name,import.meta.url),'utf8'),{context});
- const doc=read('invoice-document.js'), charge=read('work-entry-charge.js');
- await doc.link(name=>name==='../app.js'?app:charge);await doc.evaluate();
+ const doc=read('invoice-document.js'), charge=read('work-entry-charge.js'), layout=read('invoice-layout.js');
+ await doc.link(name=>name==='../app.js'?app:name==='./invoice-layout.js'?layout:charge);await doc.evaluate();
  const html=doc.namespace.invoiceDocument({number:'DEMO',layout:'itemized',orders:[{title:'Test',crew:[],entries:[
   {type:'travel',name:'Base trip',quantity:2.5,unit:'hr',rate:120,travelBilling:'trip'},
   {type:'travel',name:'Earlier travel',quantity:2,unit:'hr',rate:65}

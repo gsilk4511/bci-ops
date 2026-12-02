@@ -126,6 +126,9 @@ export function visibleState(current,role,permissions) {
  delete state.staffProfiles;delete state.staffLeave;delete state.businessManager;delete state.technicianJobCosts;
  delete state.payrollOther;delete state.activeClocks;delete state.clockDefaults;
  if(!has('finance.view')||!has('invoices.view'))delete state.projectInvoices;
+ if(!has('finance.view')||!has('invoices.view')||!has('invoice.group')||!has('workorders.view'))delete state.projectInvoiceDrafts;
+ else state.projectInvoiceDrafts=(state.projectInvoiceDrafts||[]).map(({id,reference,projectId,createdAt,snapshot,options,handoff})=>
+  ({id,reference,projectId,createdAt,snapshot,workorderIds:options.workorderIds,handoff}));
  if(role!=='admin'){
   delete state.users;delete state.permissionProfiles;delete state.events;delete state.trash;
  }

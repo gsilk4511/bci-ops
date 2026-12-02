@@ -10,14 +10,14 @@ import {staffName} from './staff.js';
 import {applyWorkHours} from './work-hours-import.js';
 import {businessManagerAction} from './business-manager.js';
 import {staffAction} from './staff.js';
-import {projectWorkflow,internalOrder,internalProject,verifyFinalBilling,applyDepositCredit} from './project-workflow.js';
+import {projectWorkflow,internalOrder,internalProject,verifyFinalBilling,applyDepositCredit,deposits} from './project-workflow.js';
 import {reconcileStock, updateMaterialDraft, WAREHOUSE_LOCATION} from './stock-demand.js';
 import {commitFieldPurchase,receiveWarehouseParts} from './warehouse-receipts.js';
 import {estimateAction} from './estimates.js';
 import { ticketAction, queueReview, completeReview, requestCorrections } from './tickets.js';
 import { savePricing } from './pricing-profiles.js';
 import { handleRecordAction, handleContactEdit } from './records.js';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { clientPricingChoices, serviceCategories, pricingNumber, partRule, orderRate, repriceOpenOrders } from './pricing.js';
 import { approvePayroll, markPayrollPaid, reopenPayroll, checkTimeEntry, validDate, timeMinutes, employeeKey } from './payroll.js';
 import { normalizeProfileAccess } from './permissions.js';
@@ -332,6 +332,56 @@ export function catalogImportSummary({pending, skipped, ignored}) {
     needsPricing:pending.filter(item => item.needsPricing).length, examples:pending.slice(0, 8).map(item => item.name)};
 }
 
+function planProjectInvoice(state,data,actor){
+      const ids=data.workorderIds;
+      if(!Array.isArray(ids)||!ids.length||new Set(ids).size!==ids.length)throw Error('Select at least one work order');
+      const orders=ids.map(id=>woFor(state,id));
+      const project=find(state.projects,orders[0].projectId,'Project');
+      if(orders.some(w=>w.projectId!==project.id||!w.closeout?.reviewedAt||w.invoice||internalOrder(state,w)))throw Error('Select reviewed, uninvoiced work orders from one project');
+      if(!['totals','crew','crew-materials','itemized'].includes(data.layout))throw Error('Select an invoice layout');
+      const customer=find(state.customers,project.customerId,'Billing client');
+      const billingStage=data.billingStage||'progress';
+      verifyFinalBilling(state,project,orders,billingStage);
+      const allocations=applyDepositCredit(structuredClone(project),orders,data.depositCredit,'BCI preview',actor,w=>invoiceFor(state,w).total);
+      const snapshot={layout:data.layout,projectId:project.id,billingStage,depositCredit:money(Object.values(allocations).reduce((s,v)=>s+v,0)),customer:customer.business||customer.name,
+        address:customer.address,project:project.name,projectNumber:project.number,po:project.po,
+        orders:orders.map(w=>({id:w.id,title:w.title,crew:crewSummary(w.entries),
+          entries:w.entries.filter(e=>!e.sharedTravel&&!isInternalCostOnly(e)).map(e=>({id:e.id,type:e.type,date:e.date,name:e.name,catalogId:e.catalogId,unit:e.unit,quantity:e.quantity,
+            startTime:e.startTime,endTime:e.endTime,rate:e.rate,...(e.travelBilling?{travelBilling:e.travelBilling}:{}),description:String(data.notes?.[e.id]??e.description??'').trim().slice(0,1000)}))}))};
+ return {project,orders,snapshot,fingerprint:createHash('sha256').update(JSON.stringify([snapshot,orders.map(w=>[w.approval,w.closeout,w.entries])])).digest('hex')};
+}
+export function currentInvoiceDraft(state,draft,actor){
+ const result=planProjectInvoice(state,draft.options,actor);
+ if(result.fingerprint!==draft.fingerprint)throw Error('The work orders changed. Discard and rebuild this BCI invoice before using it.');
+ return result;
+}
+function activeInvoiceDrafts(state){return state.projectInvoiceDrafts??=[];}
+function validateNoDraft(state,orders,except){
+ if(activeInvoiceDrafts(state).some(d=>d.id!==except&&d.options.workorderIds.some(id=>orders.some(w=>w.id===id))))
+  throw Error('Open the existing BCI invoice for these work orders instead.');
+}
+function ensureInvoiceCreditAvailable(state,plan,except){
+ const credit=plan.snapshot.depositCredit;
+ if(!credit)return;
+ const reserved=activeInvoiceDrafts(state).filter(row=>row.id!==except&&row.projectId===plan.project.id)
+  .reduce((sum,row)=>sum+row.snapshot.depositCredit,0);
+ if(money(credit+reserved)>deposits(plan.project).remaining)throw Error('Deposit credit is already reserved on another prepared BCI invoice.');
+}
+function commitProjectInvoice(state,plan,number,actor,except){
+ const {orders,project,snapshot}=plan;
+ if(state.workorders.some(w=>w.invoice?.number?.trim().toLowerCase()===number.toLowerCase()))throw Error('QuickBooks invoice number already recorded');
+ ensureInvoiceCreditAvailable(state,plan,except);
+ const sentAt=now();
+ const allocations=applyDepositCredit(project,orders,snapshot.depositCredit,number,actor,w=>invoiceFor(state,w).total);
+ const result={...snapshot,id:id('invoice'),number,sentAt,createdBy:actor.email};
+ (state.projectInvoices??=[]).push(result);
+ for(const w of orders){
+  w.invoice={groupId:result.id,status:invoiceFor(state,w).total===allocations[w.id]?'paid':'sent',number,sentAt,depositCredit:allocations[w.id],amountPaid:0,paidAt:null};
+  w.status=w.invoice.status==='paid'?'paid':'invoiced';
+ }
+ event(state,'invoice.group',result.id,number);return result;
+}
+
 export function applyAction(state, action, data={}, actor={email:'system'}) {
   if (!state || typeof action !== 'string' || !data || typeof data !== 'object') throw new Error('Invalid action');
   if(action.startsWith('trash.')||/^(customer|project|workorder|inventory|catalog)\.delete$/.test(action)||/^(customer|project|workorder)\.update$/.test(action))return handleRecordAction(state,action,data,actor);
@@ -568,34 +618,42 @@ export function applyAction(state, action, data={}, actor={email:'system'}) {
       wo.closeout={at:now(), submittedEmail:actor.email, submittedBy:staffName(state,actor.email), originalEntries:JSON.parse(JSON.stringify(wo.entries)), originalChanges:JSON.parse(JSON.stringify(wo.changes)), originalApproval:JSON.parse(JSON.stringify(wo.approval))};
       wo.status='ready-for-review';delete wo.correctionRequest;queueReview(state,wo,actor);event(state,action,wo.id,`Submitted by ${wo.closeout.submittedBy}`);result=wo.closeout;break;
     }
-    case 'invoice.group': {
-      const ids=data.workorderIds;
-      if(!Array.isArray(ids)||!ids.length||new Set(ids).size!==ids.length)throw Error('Select at least one work order');
-      const orders=ids.map(id=>woFor(state,id));
-      const project=find(state.projects,orders[0].projectId,'Project');
-      if(orders.some(w=>w.projectId!==project.id||!w.closeout?.reviewedAt||w.invoice||internalOrder(state,w)))throw Error('Select reviewed, uninvoiced work orders from one project');
-      const number=text(data.number,'QuickBooks invoice number',80);
-      if(state.workorders.some(w=>w.invoice?.number?.trim().toLowerCase()===number.toLowerCase()))throw Error('QuickBooks invoice number already recorded');
-      if(!['totals','crew','crew-materials','itemized'].includes(data.layout))throw Error('Select an invoice layout');
-      const customer=find(state.customers,project.customerId,'Billing client');
-      const sentAt=now();
-      const billingStage=data.billingStage||'progress';
-      verifyFinalBilling(state,project,orders,billingStage);
-      const allocations=applyDepositCredit(project,orders,data.depositCredit,number,actor,w=>invoiceFor(state,w).total);
-      const snapshot={id:id('invoice'),number,layout:data.layout,sentAt,projectId:project.id,billingStage,depositCredit:money(Object.values(allocations).reduce((s,v)=>s+v,0)),customer:customer.business||customer.name,
-        address:customer.address,project:project.name,projectNumber:project.number,po:project.po,
-        orders:orders.map(w=>({id:w.id,title:w.title,crew:crewSummary(w.entries),
-          entries:w.entries.filter(e=>!e.sharedTravel&&!isInternalCostOnly(e)).map(e=>({id:e.id,type:e.type,date:e.date,name:e.name,catalogId:e.catalogId,unit:e.unit,quantity:e.quantity,
-            startTime:e.startTime,endTime:e.endTime,rate:e.rate,...(e.travelBilling?{travelBilling:e.travelBilling}:{}),description:String(data.notes?.[e.id]??e.description??'').trim().slice(0,1000)}))}))};
-      (state.projectInvoices??=[]).push(snapshot);
-      for(const w of orders){
-        w.invoice={groupId:snapshot.id,status:invoiceFor(state,w).total===allocations[w.id]?'paid':'sent',number,sentAt,depositCredit:allocations[w.id],amountPaid:0,paidAt:null};
-        w.status=w.invoice.status==='paid'?'paid':'invoiced';
+    case 'invoice.prepare': {
+      const plan=planProjectInvoice(state,data,actor);
+      validateNoDraft(state,plan.orders);ensureInvoiceCreditAvailable(state,plan);
+      const token=randomUUID();
+      const draft={id:token,reference:'BCI-'+token.slice(0,8).toUpperCase(),createdAt:now(),createdBy:actor.email,projectId:plan.project.id,
+       options:{layout:plan.snapshot.layout,workorderIds:plan.orders.map(w=>w.id),billingStage:plan.snapshot.billingStage,depositCredit:plan.snapshot.depositCredit,
+        notes:Object.fromEntries(plan.snapshot.orders.flatMap(o=>o.entries.map(e=>[e.id,e.description])))},
+       fingerprint:plan.fingerprint,snapshot:plan.snapshot};
+      activeInvoiceDrafts(state).push(draft);
+      event(state,action,draft.id,draft.reference);result={id:draft.id,reference:draft.reference};break;
+    }
+    case 'invoice.link':
+    case 'invoice.discard': {
+      const draft=find(activeInvoiceDrafts(state),data.id,'BCI invoice');
+      if(draft.handoff?.status==='sending')throw Error('The office email is still being sent.');
+      if(action==='invoice.link'){
+        const plan=currentInvoiceDraft(state,draft,actor);
+        validateNoDraft(state,plan.orders,draft.id);
+        result=commitProjectInvoice(state,plan,text(data.number,'QuickBooks invoice number',80),actor,draft.id);
+        result.bciReference=draft.reference;
+        if(draft.handoff)result.officeHandoff=structuredClone(draft.handoff);
+      }else{
+        if(data.confirmation!=='DISCARD')throw Error('Confirm discarding the prepared invoice');
+        event(state,action,draft.id,draft.reference);result={id:draft.id};
       }
-      event(state,action,snapshot.id,number);result=snapshot;break;
+      state.projectInvoiceDrafts=state.projectInvoiceDrafts.filter(d=>d!==draft);
+      break;
+    }
+    case 'invoice.group': {
+      const plan=planProjectInvoice(state,data,actor);
+      validateNoDraft(state,plan.orders);
+      result=commitProjectInvoice(state,plan,text(data.number,'QuickBooks invoice number',80),actor);break;
     }
     case 'invoice.record': {
       const wo=woFor(state,data.workorderId);
+      validateNoDraft(state,[wo]);
       if (!wo.closeout?.reviewedAt || wo.invoice || internalOrder(state,wo)) throw new Error('Office-reviewed, uninvoiced work order required');
       if(state.projects.find(p=>p.id===wo.projectId)?.closedAt)throw Error('Use final billing on a closed project');
       const number=text(data.number,'QuickBooks invoice number',80);

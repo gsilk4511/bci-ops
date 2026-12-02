@@ -1,6 +1,6 @@
 {
   "name": "bci-operations-pilot",
-  "version": "0.10.31",
+  "version": "0.10.34",
   "private": true,
   "description": "BCI Operations authenticated staging application",
   "type": "module",
@@ -13,6 +13,10 @@
     "node": ">=20"
   },
   "dependencies": {
-    "nodemailer": "10.6.1", "qrcode": "1.5.4", "mariadb": "^3.4.0", "web-push": "^3.6.7"
+    "mariadb": "^3.4.0",
+    "nodemailer": "10.6.1",
+    "pdfkit": "0.21.0",
+    "qrcode": "1.5.4",
+    "web-push": "^3.6.7"
   }
 }

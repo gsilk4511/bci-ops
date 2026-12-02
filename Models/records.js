@@ -45,6 +45,7 @@ function deletionPlans(state,ids){
   const stock=[...groups.values()].filter(move=>move.quantity).map(move=>({...move,quantity:-move.quantity}));
   const blockers=[];
   if(order.invoice||(state.projectInvoices||[]).some(invoice=>invoice.orders?.some(item=>item.id===id||item.workorderId===id)))blockers.push('This work order is on a recorded invoice; use a billing adjustment.');
+  if((state.projectInvoiceDrafts||[]).some(draft=>draft.options.workorderIds.includes(id)))blockers.push('Discard the prepared BCI invoice before deleting its work order.');
   if((state.activeClocks||[]).some(clock=>clock.workorderId===id))blockers.push('Stop running timers on this work order first.');
   if((state.payrollRuns||[]).some(run=>payroll.some(entry=>(entry.date>=run.start&&entry.date<=run.end)||run.entries?.some(row=>row.id===entry.id))))blockers.push('This work order includes time in a finalized pay period; use a payroll adjustment.');
   // Compare the material issue history to the still-active material entries.

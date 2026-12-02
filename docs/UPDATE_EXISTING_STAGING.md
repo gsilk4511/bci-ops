@@ -1,4 +1,4 @@
-[Latest staging rollout: v0.10.31](RELEASE-01031.md)
+[Latest staging rollout: v0.10.34](RELEASE-01034.md)
 
 # Historical staging and regression checks (0.10.18 and earlier)
 

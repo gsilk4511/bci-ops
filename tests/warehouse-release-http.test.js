@@ -30,8 +30,8 @@ test('the shipped app handles counts, field receipts and warehouse receipts with
   const get=path=>fetch('http://'+address+path);
   const act=(action,data)=>fetch('http://'+address+(action.startsWith('catalog.pack')?'/api/catalog-pack':'/api/action'),{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({action,data})});
   const health=await (await get('/api/health')).json();
-  assert.equal(health.release,'0.10.31');
-  assert.match(await (await get('/')).text(),/id="appRelease">v0\.10\.31<\/span>/);
+  assert.equal(health.release,'0.10.34');
+  assert.match(await (await get('/')).text(),/id="appRelease">v0\.10\.34<\/span>/);
   for(const [path,type] of [['/holiday.css','text/css'],['/holiday-sprig.svg','image/svg+xml'],['/modules/holiday.js','text/javascript']]){
    const asset=await get(path); assert.equal(asset.status,200,path);
    assert.ok(asset.headers.get('content-type').startsWith(type),path);
