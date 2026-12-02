@@ -3,6 +3,8 @@
 const section = (title, ...items) => ({title, items});
 const release = (version, title, summary, ...sections) => ({version, title, summary, sections});
 const releaseDates={
+ '0.10.36':'2026-12-02',
+ '0.10.35':'2026-12-02',
  '0.10.34':'2026-12-02',
  '0.10.33':'2026-12-02',
  '0.10.32':'2026-12-02',
@@ -94,6 +96,8 @@ Object.assign(releaseDates, {
 });
 // Owner time modeled from the release timeline; no previously reported total used.
 const developmentMinutes={
+ "0.10.36": 0,
+ "0.10.35": 0,
  "0.10.34": 0,
  "0.10.33": 0,
  "0.10.32": 0,
@@ -199,6 +203,11 @@ const developmentMinutes={
  "Pilot": 185
 };
 export const releases = [
+ release('0.10.36','Office email checklist and Profile intake','Retire the Service Desk workspace and make office email status visible on work orders.',
+  section('Billing','Email to Office Admin stays visible and lists what still needs to be done.','Confirmed sends change to Re-send to Admin while the invoice is still awaiting its QuickBooks number.'),
+  section('Workspace','Removed the Service Desk page and Dashboard shortcut.','Microsoft 365 email intake now lives in My Time & Profile, with the existing permission checks.','Work-order review alerts open the work order directly. Historical records were not deleted.')),
+ release('0.10.35','Office packet print parity','Match emailed invoice and work-order PDFs to the regular print layouts.',
+  section('Billing','Prepared invoice print opens the same PDF attached to the office email.','Invoice and work-order attachments use the branded print layout and two-line detail tables.','Microsoft 365 and SMTP settings, recipient review, and QuickBooks linkage are unchanged.')),
  release('0.10.34','Work order billing menu','Keep the field journal and scope in focus while moving office actions to Billing.',
   section('Work Orders','Billing sits left of Actions and contains eligible invoice, office email, printing, review and payment controls.','Billing summary is a journal view; receipts sit below the journal.','Job details are inside Approved Scope. Signatures remain on file and in standalone work-order print; the detail page shows only a Signed badge.')),
  release('0.10.33','Project invoice and office packet','Create a BCI invoice before a QuickBooks number is assigned.',

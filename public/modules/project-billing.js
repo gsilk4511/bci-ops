@@ -1,5 +1,5 @@
 import {bill,billingName,can,card,contactLine,customer,data,esc,f,fmt,head,modal,openProjectInvoice,printDocument,invoiceDocument,projectLabel,send,table} from '../app.js';
-const internal=(p,w)=>w?.internalTask||p?.name?.trim().toLowerCase()==='bci elite admin'&&[customer(p.customerId)?.name,customer(p.customerId)?.business].some(n=>n?.trim().toLowerCase()==='randy bevins');
+export const internal=(p,w)=>w?.internalTask||p?.name?.trim().toLowerCase()==='bci elite admin'&&[customer(p.customerId)?.name,customer(p.customerId)?.business].some(n=>n?.trim().toLowerCase()==='randy bevins');
 const projectRows=p=>data.workorders.filter(w=>w.projectId===p.id&&!internal(p,w));
 export const readyForProgress=(p,w)=>!!w.closeout?.reviewedAt&&!w.invoice&&!internal(p,w);
 const sum=(rows,get)=>rows.reduce((s,row)=>s+get(row),0);

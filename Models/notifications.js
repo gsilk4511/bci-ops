@@ -1,5 +1,4 @@
 import {createHash} from 'node:crypto';
-import {ticketOverview} from './tickets.js';
 
 const defaults = {assigned:true,overdue:true,review:true,intake:true,quietStart:'',quietEnd:'',zone:'America/New_York'};
 const allowedHost = host => ['fcm.googleapis.com','updates.push.services.mozilla.com','push.services.mozilla.com',
@@ -41,24 +40,17 @@ function userRecord(state,email) {
 export function notificationEvents(state, actor, now = new Date()) {
   const record = state.notificationUsers?.find(item=>item.email===actor.email);
   const preferences = {...defaults,...record?.preferences};
-  const today = new Intl.DateTimeFormat('en-CA',{year:'numeric',month:'2-digit',day:'2-digit',timeZone:preferences.zone}).format(now);
   const events = [];
-  if (actor.permissions.includes('tickets.view')) for (const ticket of ticketOverview(state,actor).tickets) {
-    if (ticket.muted || ticket.status === 'Completed') continue;
-    const url = '/?ticket='+encodeURIComponent(ticket.id);
-    const add = (type, label, at, marker) => events.push({id:type+':'+ticket.id+':'+marker,type,label,title:ticket.title,url,at});
-    if (preferences.assigned && ticket.assignee===actor.email) add('assigned','A ticket is assigned to you.',ticket.assignedAt || ticket.createdAt,ticket.assignedAt || actor.email);
-    if(preferences.assigned && ticket.following && ticket.assignee!==actor.email && ticket.activity.length){
-      const update=ticket.activity.at(-1);
-      if(update.by!==actor.email)add('follow','A ticket you follow was updated.',update.at,update.id);
-    }
-    if (preferences.overdue && ticket.due && ticket.due < today) add('overdue','A ticket is overdue.',today+'T12:00:00Z',ticket.due);
-    if (preferences.review && ticket.kind==='review' && ticket.status==='Ready for review' && actor.permissions.includes('workorder.review')) {
-      const at = state.workorders.find(order=>order.id===ticket.workorderId)?.closeout?.at;
-      if (at) add('review','A work order awaits review.',at,at);
+  if(preferences.review&&actor.permissions.includes('workorders.view')&&actor.permissions.includes('workorder.review')){
+    for(const order of state.workorders||[]){
+      const at=order.closeout?.at;
+      if(at&&!order.closeout.reviewedAt&&!order.invoice)events.push({
+       id:'review:review-'+order.id+':'+at,type:'review',label:'A work order awaits review.',
+       title:order.title,url:'/?workorder='+encodeURIComponent(order.id),at
+      });
     }
   }
-  if (preferences.intake && actor.permissions.includes('mail.intake') && actor.permissions.includes('tickets.view')) for (const mail of state.mailQueue || []) {
+  if(preferences.intake&&['staff.view','mail.intake','tickets.view'].every(key=>actor.permissions.includes(key)))for(const mail of state.mailQueue||[]){
     events.push({id:'intake:'+mail.key,type:'intake',label:'An email needs a billing client.',title:mail.subject,url:'/?intake=1',at:mail.at});
   }
   return events.sort((a,b)=>b.at.localeCompare(a.at)).map(event=>({...event,read:record?.read.includes(event.id)||false}));

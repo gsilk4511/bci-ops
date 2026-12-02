@@ -1,5 +1,0 @@
-# My Time & Profile: Pay periods
-
-- **Payroll Preview** shows the signed-in employee’s own current payroll categories and hours. For a locked period it shows that employee’s frozen approval; a later import does not change the snapshot. Open periods have no approved regular/overtime split yet. The five-week profile view still uses the separate configured workweek (or its existing no-configuration behavior).
-- **Work History** groups the same employee’s entries by date. A work-order link and compact label are shown only when the employee can access the order; saved payroll entries and printed reports are unchanged. Pending leave appears for review without increasing the totals. Project-only estimates remain in **All time by date**.
-- Current dates use a matching approved period where available. Otherwise the most recent approved period provides a suggested recurring duration and anchor. Before any approval exists, the default is the last 14 calendar days; this is visibly labeled as a fallback, not a configured pay schedule. Custom dates are permitted for open periods and approved periods can be selected for exact historical review.

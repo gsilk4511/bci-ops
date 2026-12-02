@@ -1,4 +1,5 @@
 import nodemailer from 'nodemailer';
+import {microsoft365DocumentMail} from './m365-document-mail.js';
 
 const domain=/^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$/i;
 export function mailAddress(value){
@@ -16,10 +17,15 @@ export function workOrderMailFields(data){
  if(data.confirmation!=='SEND')throw Error('Review the PDF and confirm before sending.');
  return {to,subject,message};
 }
-export function workOrderMailTransport(env=process.env,createTransport=x=>nodemailer.createTransport(x)){
+export function workOrderMailTransport(env=process.env,createTransport=x=>nodemailer.createTransport(x),request=fetch){
+ if(env.BCI_WORK_ORDER_EMAIL_ENABLED!=='YES')return null;
+ const from=mailAddress(env.BCI_WORK_ORDER_EMAIL_FROM);
+ const provider=env.BCI_WORK_ORDER_EMAIL_PROVIDER||'smtp';
+ if(provider==='microsoft365')return microsoft365DocumentMail(env,from,request);
+ if(provider!=='smtp')return null;
  const host=env.BCI_WORK_ORDER_SMTP_HOST, port=env.BCI_WORK_ORDER_SMTP_PORT, user=env.BCI_WORK_ORDER_SMTP_USER;
- const pass=env.BCI_WORK_ORDER_SMTP_PASSWORD, from=mailAddress(env.BCI_WORK_ORDER_EMAIL_FROM);
- if(env.BCI_WORK_ORDER_EMAIL_ENABLED!=='YES'||!domain.test(host||'')||!['465','587'].includes(port)||
+ const pass=env.BCI_WORK_ORDER_SMTP_PASSWORD;
+ if(!domain.test(host||'')||!['465','587'].includes(port)||
   !user?.trim()||!pass?.trim()||!from)return null;
  const transport=createTransport({host,port:Number(port),secure:port==='465',requireTLS:port==='587',
   auth:{user,pass},tls:{servername:host,rejectUnauthorized:true,minVersion:'TLSv1.2'},

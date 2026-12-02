@@ -13,7 +13,7 @@ export function notificationsPage(){
   if(manage&&settings.pushKey)preparePush();
   const devices=!manage?'':settings.pushKey ? '<button class="primary" data-notify="enable">Enable on this device</button> <button class="secondary" data-notify="test">Send test notification</button> <button class="secondary" data-notify="disable">Remove all devices</button>' :
     '<p>Phone notifications need server configuration. Your in-app inbox is available.</p>';
-  return head('Notifications','Ticket updates','View your alerts and manage phone delivery.',manage?'<button class="secondary" data-notify="preferences">Preferences</button>':'')+
+  return head('Notifications','Work orders and email intake','View your alerts and manage phone delivery.',manage?'<button class="secondary" data-notify="preferences">Preferences</button>':'')+
     '<section class="panel"><h2>Phone notifications</h2><p>Registered devices · '+settings.deviceCount+'</p><p>On iPhone or iPad, open BCI Ops from the Home Screen to enable notifications.</p><div class="actions">'+devices+'</div></section>'+
     '<section class="panel"><h2>Inbox</h2>'+table(['Alert','Record','Received',''],settings.events.map(event=>
       `<tr><td>${esc(event.label)}</td><td><a href="${esc(event.url)}">${esc(event.title)}</a></td><td>${esc(new Date(event.at).toLocaleString())}</td>
@@ -22,7 +22,7 @@ export function notificationsPage(){
 
 function preferenceForm(){
   const preferences=data.notifications.preferences;
-  const choices={assigned:'Tickets assigned to me',overdue:'Overdue tickets',review:'Work orders awaiting review',intake:'Email requiring a billing client'};
+  const choices={review:'Work orders awaiting review',intake:'Email requiring a billing client'};
   modal('Notification preferences',Object.entries(choices).map(([key,label])=>
     `<label class="signature-terms"><input type="checkbox" name="${key}" ${preferences[key]?'checked':''}> ${label}</label>`).join('')+
     f('quietStart','Quiet hours start',{type:'time',value:preferences.quietStart})+

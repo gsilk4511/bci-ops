@@ -13,4 +13,12 @@
 <button id="logout" type="button" hidden>Sign out of BCI verification</button></section>
 <section id="codes" hidden><h2>Save these one-time codes now</h2><p>Keep them in an approved secure location separate from your device. Copy them first, then test one code above. A code can be used once.</p><ul></ul><button id="hideCodes" type="button">Clear codes from screen</button></section>
 <section id="admin" hidden><h2>Invite an approved staff member</h2><p>Add the email and intended role in Team first. Convey the one-time invitation securely.</p><form id="invite"><label>Approved staff email <input name="email" type="email" required></label><button type="submit">Generate invitation</button></form><label id="invitation" hidden>Copy once <input autocomplete="off" readonly></label></section>
-<div id="agent" hidden></div></main><script type="module" src="/security.js"></script></body></html>
+<section id="document-email" hidden><h2>Document email settings</h2>
+<p>Applies to work-order PDFs and office invoice packets. Mailbox credentials and mail provider are configured on the server.</p>
+<p id="document-email-status" role="status"></p>
+<form id="document-email-form">
+<label><span>Enable outbound document email</span><input name="enabled" type="checkbox"></label>
+<label>From mailbox <select name="from"></select></label>
+<label>Office invoice recipient <select name="office"></select></label>
+<button type="submit">Save email settings</button>
+</form></section><div id="agent" hidden></div></main><script type="module" src="/security.js"></script></body></html>

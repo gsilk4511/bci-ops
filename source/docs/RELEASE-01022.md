@@ -1,5 +1,0 @@
-# BCI Operations v0.10.22 | Compact payroll PDF
-
-**Payroll → Approved pay periods → Print / PDF.** Employee totals appear first. Printed supporting entries show date, employee, project/work order, category and hours, without field-journal notes. Clear **Include supporting entries** in the preview for a totals-only accountant copy. A larger run prints on more pages rather than clipping records or forcing smaller type. Use US Letter at normal scale; disable the browser print dialog's headers and footers if it adds browser metadata.
-
-Use the complete `source/` build context and the same app-only deployment procedure in [v0.10.21](RELEASE-01021.md), with image tag `bci-operations:0.10.22`. Reuse active Compose, credentials, volumes and MariaDB. No new migration or reseed. Confirm the health version, open an existing approved run in staging and compare totals, then print once with and once without supporting entries. CSV and the stored approval snapshot are unchanged. Rolling back the app image does not require a database restore.

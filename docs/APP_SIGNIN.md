@@ -41,7 +41,9 @@ the app will not silently create a second profile for it.
    not already applied. Configure existing verified Cloudflare Access and exact
    HTTPS `PUBLIC_ORIGIN`, isolate the origin, add the two protected admin
    emails to `BCI_ADMIN_EMAILS` with independent credentials, preserve the
-   encryption key and separate backup. Set `BCI_USER_SECURITY=optional`.
+   encryption key and separate backup. Set `BCI_USER_SECURITY=optional`. A mounted, read-only MFA
+   key can be configured with `BCI_MFA_ENCRYPTION_KEY_FILE`; see
+   [Secret files](EMAIL_AND_NOTIFICATIONS.md#secret-files).
 3. Enable `BCI_APP_SIGNIN=pilot` with an explicit comma-separated
    `BCI_SIGNIN_PILOTS` containing the two protected admins and representative
    crew. Nonpilot users retain the prior behavior. Start using authenticator

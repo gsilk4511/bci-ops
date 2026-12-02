@@ -54,26 +54,38 @@ test('Graph transport requests plain text and rejects external cursor origins',a
 
 test('phone events obey scope, preferences, quiet hours and per-device delivery receipts',async()=>{
  const state=seed();
- const {id}=applyAction(state,'ticket.create',{clientId:state.customers[0].id,title:'Private ticket',assignee:principal.email},principal);
+ const order=state.workorders[0],id=order.id;
+ order.title='Private work order';order.closeout={at:'2026-11-10T20:00:00.000Z'};
+ const reviewer={...principal,permissions:[...principal.permissions,'workorders.view','workorder.review']};
  const subscription={endpoint:'https://fcm.googleapis.com/fcm/send/test',keys:{p256dh:Buffer.concat([Buffer.from([4]),Buffer.alloc(64)]).toString('base64url'),auth:Buffer.alloc(16).toString('base64url')}};
  assert.throws(()=>subscriptionFrom({...subscription,endpoint:'https://localhost/test'}),/Unsupported/);
- notificationAction(state,'notification.subscribe',{subscription},principal);
+ notificationAction(state,'notification.subscribe',{subscription},reviewer);
  state.notificationUsers[0].devices[0].registeredAt='2026-01-01T00:00:00.000Z';
  const now=new Date('2026-11-10T22:00:00.000Z');
  assert.equal(notificationEvents(state,{email:'other@example.com',permissions:['tickets.view']},now).length,0);
- notificationAction(state,'notification.save',{assigned:true,quietStart:'21:00',quietEnd:'06:00',zone:'UTC'},principal);
- assert.equal(pendingPush(state,principal,now).length,0);
- notificationAction(state,'notification.save',{assigned:true,zone:'UTC'},principal);
- const [pending]=pendingPush(state,principal,now);
- assert.match(pending.event.url,new RegExp(id));
+ notificationAction(state,'notification.save',{review:true,quietStart:'21:00',quietEnd:'06:00',zone:'UTC'},reviewer);
+ assert.equal(pendingPush(state,reviewer,now).length,0);
+ notificationAction(state,'notification.save',{review:true,zone:'UTC'},reviewer);
+ const [pending]=pendingPush(state,reviewer,now);
+ assert.equal(pending.event.url,'/?workorder='+encodeURIComponent(id));
  let payload;
  const push=createPush({BCI_PUSH_PUBLIC_KEY:'a'.repeat(87),BCI_PUSH_PRIVATE_KEY:'a'.repeat(43),BCI_PUSH_SUBJECT:'mailto:ops@example.com'},
   {sendNotification:async(_,body)=>{payload=JSON.parse(body);}});
  await push.send(subscription,pending.event);
  assert.equal(payload.title,'BCI Operations');
- assert.ok(!JSON.stringify(payload).includes('Private ticket'));
+ assert.ok(!JSON.stringify(payload).includes('Private work order'));
  recordPush(state,principal.email,pending.device.id,pending.event.id,false);
- assert.equal(pendingPush(state,principal,now).length,0);
- notificationAction(state,'notification.read',{id:pending.event.id},principal);
- assert.equal(notificationEvents(state,principal,now)[0].read,true);
+ assert.equal(pendingPush(state,reviewer,now).length,0);
+ notificationAction(state,'notification.read',{id:pending.event.id},reviewer);
+ assert.equal(notificationEvents(state,reviewer,now)[0].read,true);
+});
+
+
+test('email alerts keep their profile link but retired ticket alerts do not appear',()=>{
+ const state=seed();
+ state.mailQueue=[message('needs-client')];
+ applyAction(state,'ticket.create',{clientId:state.customers[0].id,title:'Legacy ticket',assignee:principal.email},principal);
+ const events=notificationEvents(state,{...principal,permissions:[...principal.permissions,'staff.view']});
+ assert.deepEqual(events.map(e=>[e.type,e.url]),[['intake','/?intake=1']]);
+ assert.equal(notificationEvents(state,principal).length,0);
 });

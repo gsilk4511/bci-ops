@@ -38,7 +38,7 @@ test('layouts are private, validate allowed cards, and can be empty without rese
  assert.equal(dashboardLayout(state,{...b,permissions:[]}),undefined);
 });
 
-test('Dashboard shows project/work queues, preserves service desk, snaps pointer and saves draft',async()=>{
+test('Dashboard shows project/work queues, omits retired service desk links, snaps pointer and saves draft',async()=>{
  const events={},cardStyles={},board={clientWidth:1200,dataset:{},querySelectorAll:()=>Object.entries(cardStyles).map(([key,style])=>({dataset:{dashCard:key},style}))};
  const context=vm.createContext({document:{addEventListener:(event,fn)=>events[event]=fn,querySelector:()=>({value:'signoff'})},
   window:{scrollY:0,matchMedia:()=>({matches:true})},getComputedStyle:()=>({columnGap:'0',rowGap:'0',gridAutoRows:'66px'})});
@@ -59,7 +59,8 @@ test('Dashboard shows project/work queues, preserves service desk, snaps pointer
  const screen=asset('overview.js');await screen.link(path=>path==='../app.js'?app:asset(path));await screen.evaluate();
  const page=()=>screen.namespace.dashboard();
  const click=(dashAction,dashId='')=>events.click({target:{closest:()=>({dataset:{dashAction,dashId}})}});
- assert.match(page(),/Dashboard[\s\S]*Service desk/);
+ assert.match(page(),/Dashboard/);
+ assert.doesNotMatch(page(),/Service desk|\?ticket|Chasing Work/);
  assert.match(page(),/Work orders awaiting review[\s\S]*Fiber closeout/);
  assert.match(page(),/Open projects[\s\S]*Warehouse Build[\s\S]*Call vendor/);
  assert.doesNotMatch(page(),/<h2>Tickets<\/h2>/);

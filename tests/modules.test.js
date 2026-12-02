@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {seed,applyAction} from '../Models/lib.js';
+import {staffView} from '../Models/staff.js';
 import {effectivePermissions,permissionGroups,modulePermissions} from '../Models/permissions.js';
 
 // Link actual browser modules without a network connection. This catches missing
@@ -13,7 +14,8 @@ import {effectivePermissions,permissionGroups,modulePermissions} from '../Models
 test('each tab module links and renders with shared live state',async()=>{
  if(!vm.SourceTextModule)return; // npm test:modules enables the VM module API.
  const root=fileURLToPath(new URL('../public/',import.meta.url));
- const node={dataset:{},style:{},setAttribute(){},addEventListener(){},querySelectorAll(){return []}};
+ const actionButton={classList:{remove(){}}};
+ const node={dataset:{},style:{},setAttribute(){},addEventListener(){},querySelectorAll(){return []},querySelector(){return actionButton}};
  const previewChildren=[];
  let printed=false;
  const preview={document:{createElement:()=>({style:{},querySelectorAll(){return [];},append(child){this.child=child;}}),head:{append(){}},body:{append(...children){previewChildren.push(...children);}}},print(){printed=true;}};
@@ -21,13 +23,13 @@ test('each tab module links and renders with shared live state',async()=>{
   console, Intl, Date, Map, Set, URL, URLSearchParams, Number, String, Object, Array, Promise,
   document:{querySelector(){return node},addEventListener(){},documentElement:{dataset:{}}},
   matchMedia(){return {matches:false,addEventListener(){}}},localStorage:{getItem(){return null}},
-  navigator:{},window:{location:{href:'https://ops.example.invalid/'},open(){return preview;}},fetch(){return new Promise(()=>{})},setTimeout(){},
+  navigator:{},queueMicrotask(){},window:{location:{href:'https://ops.example.invalid/'},open(){return preview;}},fetch(){return new Promise(()=>{})},setTimeout(){},
  });
  const cache=new Map();
  function load(file){
   if(cache.has(file))return cache.get(file);
   let source=fs.readFileSync(file,'utf8');
-  if(file.endsWith('/app.js'))source+='\nglobalThis.injectTestData=(value)=>{data=value;me=value.me;};';
+  if(file.endsWith('/app.js'))source+='\nglobalThis.injectTestData=(value)=>{data=value;me=value.me;};globalThis.selectTestOrder=id=>selectedWO=id;';
   const module=new vm.SourceTextModule(source,{context,identifier:file});
   cache.set(file,module);
   return module;
@@ -36,11 +38,17 @@ test('each tab module links and renders with shared live state',async()=>{
  await entry.link((specifier,ref)=>load(path.resolve(path.dirname(ref.identifier),specifier)));
  await entry.evaluate();
  const state=seed();
+ assert.ok(!entry.namespace.navItems.some(([id])=>id==='tickets'));
  state.me={role:'admin',email:'sample.tech@example.invalid',permissions:effectivePermissions(state,{email:'test'},'admin')};
  state.pricingOverview=pricingOverview(state,state.me.permissions);
  state.permissionGroups=permissionGroups;state.modulePermissions=modulePermissions;
  context.injectTestData(state);
- for(const name of ['dashboard','customers','projectsHub','workorders','warehouse','moneyPage','reports','payrollPage','catalogPage','teamPage','testingPage','ticketsPage','notificationsPage','trainingPage','invoicesPage','estimatesPage','changelogPage']){
+ state.staff=staffView(state,state.me,new Set(state.workorders.map(w=>w.id)),new Set(state.projects.map(p=>p.id)),state);
+ state.mailIntake={enabled:false,clients:[],messages:[]};
+ assert.match(load(path.join(root,'modules','staff.js')).namespace.staffPage(),/id="email-intake"[\s\S]*Microsoft 365 mailbox setup required[\s\S]*Unassigned intake/);
+ assert.doesNotMatch(entry.namespace.dashboard(),/Service desk|\?ticket/);
+ delete state.mailIntake;
+ for(const name of ['dashboard','customers','projectsHub','workorders','warehouse','moneyPage','reports','payrollPage','catalogPage','teamPage','testingPage','notificationsPage','trainingPage','invoicesPage','estimatesPage','changelogPage']){
   assert.equal(typeof entry.namespace[name](),'string',name);
  }
  {
@@ -166,6 +174,12 @@ test('each tab module links and renders with shared live state',async()=>{
  assert.match(journal,/data-journal-panel="billing" hidden[\s\S]*Estimated gross profit/);
  assert.doesNotMatch(journal,/<h2>(?:Billing summary|Customer-facing labor summary|Job details)<\/h2>/i);
  assert.ok(journal.indexOf('data-workorder-billing')<journal.indexOf('data-workorder-actions'));
+ assert.match(journal,/data-open="invoice-office-handoff">Email to Office Admin/);
+ const actual=state.workorders[0],oldCloseout=actual.closeout;
+ actual.closeout=null;context.selectTestOrder(actual.id);
+ entry.namespace.openForm('invoice-office-handoff');
+ assert.match(node.innerHTML,/Submit the work order for closeout[\s\S]*Mark the closeout reviewed[\s\S]*Create a BCI invoice/);
+ actual.closeout=oldCloseout;context.selectTestOrder(null);
  assert.match(journal,/field-journal-divider[^>]*>\|/);
  assert.doesNotMatch(journal,/<h2>Change orders/);
  assert.match(journal,/id="workorderActionsPanel"[\s\S]*Add Change Order/);
@@ -183,6 +197,8 @@ test('each tab module links and renders with shared live state',async()=>{
  const preparedBilling=entry.namespace.detail(submitted).split('id="workorderBillingPanel"')[1].split('</div>')[0];
  assert.match(preparedBilling,/data-open="record-prepared-quickbooks">Record QuickBooks Invoice/);
  assert.match(preparedBilling,/data-open="prepared-invoice-print">Print detailed invoice/);
+ state.projectInvoiceDrafts[0].handoff={status:'accepted'};context.injectTestData(state);
+ assert.match(entry.namespace.detail(submitted),/data-open="invoice-office-handoff">Re-send to Admin/);
  delete state.projectInvoiceDrafts;context.injectTestData(state);
 
  assert.doesNotMatch(entry.namespace.detail({...submitted,entries:[{...journalEntry,payrollLocked:true}]}),/data-open="workorder-undo-closeout"/);

@@ -61,6 +61,131 @@ attachment downloads after assignment, together with ticket scope.
 Microsoft reference
 https://learn.microsoft.com/en-us/exchange/permissions-exo/application-rbac
 
+## Outbound work orders and invoice packets with Microsoft 365
+
+Work-order PDFs and office invoice packets can use Microsoft Graph instead of
+SMTP. Use a dedicated Exchange Online mailbox and a separate single-tenant
+Entra application. Scope **Application Mail.Send** in Exchange Online
+Application RBAC to the outgoing mailbox only. Do not additionally grant an
+organization-wide Microsoft Graph Mail.Send permission in Entra, because the
+permissions are additive. This integration does not need Mail.Read or
+Mail.ReadWrite. It is independent of intake and email sign-in codes.
+
+Use the service principal's enterprise application Object ID, not the app
+registration's Object ID. For example, in Exchange Online PowerShell (replace
+the example alias and IDs):
+
+```powershell
+New-ServicePrincipal -AppId "<application-client-id>" -ObjectId "<enterprise-app-object-id>" -DisplayName "BCI Operations Outbound"
+New-ManagementScope -Name "BCI Operations Outbound Mailbox" -RecipientRestrictionFilter "Alias -eq 'bci-outbound'"
+New-ManagementRoleAssignment -App "<enterprise-app-object-id>" -Role "Application Mail.Send" -CustomResourceScope "BCI Operations Outbound Mailbox"
+Test-ServicePrincipalAuthorization -Identity "<enterprise-app-object-id>" -Resource "<outbound-mailbox-address>"
+```
+
+Check that the sending mailbox is in scope and an unrelated mailbox is out of
+scope, and separately check that the Enterprise Application has no broad
+Entra mail grants. Set these values in the deployment's protected environment file:
+
+```dotenv
+BCI_WORK_ORDER_EMAIL_PROVIDER=microsoft365
+BCI_WORK_ORDER_GRAPH_TENANT_ID=
+BCI_WORK_ORDER_GRAPH_CLIENT_ID=
+BCI_WORK_ORDER_GRAPH_CLIENT_SECRET_FILE=/run/secrets/bci_outbound_graph_secret
+BCI_DOCUMENT_EMAIL_SETTINGS=on
+BCI_DOCUMENT_EMAIL_ALLOWED_SENDERS=bci-outbound@example.com
+BCI_DOCUMENT_EMAIL_ALLOWED_OFFICES=billing@example.com
+```
+
+Use the sending mailbox's actual sign-in address. Mount the Entra secret
+**value** in a read-only file outside the repository; see [Secret files](#secret-files).
+For a new in-app setup, leave `BCI_WORK_ORDER_EMAIL_ENABLED`,
+`BCI_WORK_ORDER_EMAIL_FROM`, and `BCI_OFFICE_INVOICE_EMAIL` unset. Sign in to
+User Security, select the approved sender and office recipient, and enable
+sending. Choices are saved in the security database.
+
+For an existing setup, verify the three in-app choices were saved before
+removing the corresponding environment defaults. Include the sender and
+office recipient in the approved lists before removal. If no in-app settings
+are saved and no env defaults are supplied, document email is off. The older
+environment-only setup remains supported. Switching back to an existing SMTP
+setup requires its SMTP settings and its fixed server-side From address.
+
+An incomplete Graph setup disables document email rather than falling back
+unexpectedly. The same origin, access checks and user confirmation remain
+in place. This sends as the selected mailbox, not the signed-in BCI user. It
+starts a new message rather than replying to an imported Outlook conversation.
+
+Graph keeps a copy in that mailbox's Sent Items. Graph's acceptance does not
+confirm delivery. Definitive rejections can be retried manually once corrected;
+for timeouts or uncertain outcomes, check Sent Items or Exchange message trace
+before trying again. BCI Ops does not resend in the background. Graph mode
+limits inline attachments to under 3 MB each and a smaller combined request
+after base64 encoding. If a packet exceeds the limit, download the PDFs and
+send through Outlook. The app does not request additional mailbox permissions
+for upload-session drafts.
+
+On staging, use a known internal recipient and confirm the visible From mailbox,
+exact PDF attachments, Sent Items copy and accepted status. Keep production
+unchanged until that test passes.
+
+- [Microsoft Graph sendMail](https://learn.microsoft.com/en-us/graph/api/user-sendmail?view=graph-rest-1.0)
+- [Exchange Online Application RBAC](https://learn.microsoft.com/en-us/exchange/permissions-exo/application-rbac)
+
+## Edit document email in BCI Ops
+
+Set `BCI_DOCUMENT_EMAIL_SETTINGS=on` to opt in after verifying User Security
+and the protected administrator's authenticator in staging. Open **User
+Security → Document email settings** after a fresh authenticator check.
+Only protected administrators listed in `BCI_ADMIN_EMAILS` with a successful
+TOTP check in the last ten minutes can read or save these settings. Email
+codes or recovery sessions alone do not qualify.
+
+Choose an approved From mailbox and an approved invoice office recipient, or
+turn document emailing off. Settings take effect on the next request and are
+stored with the security data. Saves get a security audit entry. Existing
+env defaults still work without this option. For additional choices, the
+server administrator can set `BCI_DOCUMENT_EMAIL_ALLOWED_SENDERS` and
+`BCI_DOCUMENT_EMAIL_ALLOWED_OFFICES` to comma-separated addresses. The
+configured default addresses are included automatically. Extra senders
+are Microsoft 365 only and must be in the Exchange application's assigned
+mailbox scope. Removing an address from the server-approved set invalidates
+a saved choice; the app will not silently send using another address.
+
+Provider, Entra IDs and secrets, and SMTP credentials stay server-side.
+These settings do not affect intake or sign-in codes. In **Email to Office
+Admin**, review the fixed office recipient and attachments, then edit the
+prefilled subject and message for that send. The app still requires an
+explicit confirmation and never sends when saving settings. Refresh any
+open email preview if the settings change. Set the settings flag back to
+`off` and restart to return to the deployed defaults; saved choices are
+retained and will return if you re-enable in-app settings.
+
+## Secret files
+
+The app accepts `BCI_WORK_ORDER_GRAPH_CLIENT_SECRET_FILE` and
+`BCI_MFA_ENCRYPTION_KEY_FILE` as absolute paths **inside** the container.
+Mount protected files into the app container read-only. Keep the files
+outside the repo and image build context, readable only by the deployment
+administrator and as needed by the app's container user. Each file contains
+just its existing value (a final newline is allowed). For example, a local
+Compose override for the app service can mount them like this:
+
+```yaml
+services:
+  bci-operations:
+    volumes:
+      - /secure/path/bci_mfa_key:/run/secrets/bci_mfa_key:ro
+      - /secure/path/bci_outbound_graph_secret:/run/secrets/bci_outbound_graph_secret:ro
+```
+
+Set the path variables in the app environment and remove the corresponding
+inline values. Do not set both sources for the same secret. **Copy the exact
+existing MFA key; do not rotate it during this move.** Verify the mounted
+paths and file permissions in staging, then recreate the app container.
+Missing or invalid MFA keys prevent User Security from starting. A missing
+or conflicting mail secret disables outbound Microsoft 365 mail without
+disabling app sign-in. Keep a separate encrypted backup of the MFA key.
+
 ## Phone setup
 
 Install the application dependencies and generate one persistent VAPID key

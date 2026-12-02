@@ -11,7 +11,7 @@ import {servicesPage} from './modules/services.js';
 import {changelogPage,wireChangelog} from './modules/changelog.js';
 import {assignmentLink} from './modules/record-assignments.js';
 import {receiptPicker,receiptPayload} from './modules/work-entry.js';
-import {clientPortal,readyForProgress} from './modules/project-billing.js';
+import {clientPortal,readyForProgress,internal as internalBillingOrder} from './modules/project-billing.js';
 import {wireProfileWeather} from './modules/profile-weather.js';
 import {projectAbbreviationHint} from './modules/work-order-label.js';
 import {staffPage} from './modules/staff.js';
@@ -23,7 +23,6 @@ import {estimatesPage} from './modules/estimates.js';
 import {guardEstimateNavigation} from './modules/estimate-workspace.js';
 import {trainingPage, renderTrainingGuide} from './modules/training.js';
 import {notificationsPage} from './modules/notifications.js';
-import { ticketsPage, selectTicketLink } from './modules/tickets.js';
 import { editRecord, recordTools, recordManager, managingRecords, wireRecords, trashPage, wireTrash } from './modules/records.js';
 import { dashboard } from './modules/overview.js';
 import { customers } from './modules/customers.js';
@@ -46,6 +45,7 @@ import {wireFieldJournal} from './modules/field-journal.js';
 import {wireJournalNoteEditor} from './modules/journal-note-editor.js';
 import {addWorkOrderEmail} from './modules/work-order-email.js';
 import {invoiceHandoffText} from './modules/invoice-handoff-text.js';
+import {officeEmailLabel,officeEmailPrerequisites,officeHandoffRevision} from './modules/invoice-office-readiness.js';
 import {wireWorkorderActions} from './modules/work-order-actions.js';
 import { projectDetail } from './modules/project-detail.js';
 import { invoiceDocument } from './modules/invoice-document.js';
@@ -89,7 +89,7 @@ const today=()=>{
  return [now.getFullYear(),pad(now.getMonth()+1),pad(now.getDate())].join('-');
 };
 const roundMoney=value=>Math.round((value+Number.EPSILON)*100)/100;
-const navItems=[['dashboard','◫','Dashboard'],['calendar','▦','Calendar'],['training','▷','Training'],['customers','♙','Customers'],['projects','▦','Projects'],['estimates','≡','Estimates'],['invoices','▤','Invoices'],['workorders','▤','Work Orders'],['tickets','◇','Tickets'],['notifications','◉','Notifications'],['inventory','▣','Warehouse'],['money','◈','Money'],['reports','▥','Reports'],['payroll','▤','Payroll'],['staff','◷','My Time & Profile'],['services','≡','Services'],['catalog','▦','Pricing'],['team','♧','Team'],['fleet','▰','Vehicles'],['testing','▦','Database Testing'],['changelog','▤','Changelog'],['spend-clock','◴','Spend Clock'],['trash','▤','Trash']];
+const navItems=[['dashboard','◫','Dashboard'],['calendar','▦','Calendar'],['training','▷','Training'],['customers','♙','Customers'],['projects','▦','Projects'],['estimates','≡','Estimates'],['invoices','▤','Invoices'],['workorders','▤','Work Orders'],['notifications','◉','Notifications'],['inventory','▣','Warehouse'],['money','◈','Money'],['reports','▥','Reports'],['payroll','▤','Payroll'],['staff','◷','My Time & Profile'],['services','≡','Services'],['catalog','▦','Pricing'],['team','♧','Team'],['fleet','▰','Vehicles'],['testing','▦','Database Testing'],['changelog','▤','Changelog'],['spend-clock','◴','Spend Clock'],['trash','▤','Trash']];
 let data=null,me=null,view='dashboard',selectedWO=null,reportType='purchases',reportStart='',reportEnd='',moneyCustomer='all',moneyStatus='all';
 const customer=id=>data.customers.find(c=>c.id===id),project=id=>data.projects.find(p=>p.id===id),catalog=id=>data.catalog.find(c=>c.id===id),wo=id=>data.workorders.find(w=>w.id===id);
 let selectedClientPortal=null;
@@ -100,17 +100,17 @@ const status=s=>`<span class="status ${esc(s)}">${esc((s||'').replaceAll('-',' '
 const empty=(s)=>`<div class="empty">${esc(s)}</div>`;
 function bill(w){const buckets={labor:0,material:0,travel:0,cost:0};for(const e of w.entries){buckets[e.type]+=entryCharge(e);buckets.cost+=roundMoney((e.cost||0)*e.quantity);}buckets.total=w.internalTask&&!w.invoice?0:roundMoney(buckets.labor+buckets.material+buckets.travel-(w.invoice?.depositCredit||0));buckets.profit=roundMoney(buckets.total-buckets.cost);return buckets;}
 const can=key=>me?.permissions?.includes(key);
-const viewPermissions={fleet:'vehicles.view',staff:'staff.view',estimates:'estimates.view',training:'training.view',notifications:'notification.view',tickets:'tickets.view',dashboard:'dashboard.view',customers:'customers.view',projects:'projects.view',workorders:'workorders.view',inventory:'inventory.view',money:'money.view',reports:'reports.view',payroll:'payroll.view',services:'pricing.view',catalog:'pricing.view',team:'team.view',testing:'database.view'};
+const viewPermissions={fleet:'vehicles.view',staff:'staff.view',estimates:'estimates.view',training:'training.view',notifications:'notification.view',dashboard:'dashboard.view',customers:'customers.view',projects:'projects.view',workorders:'workorders.view',inventory:'inventory.view',money:'money.view',reports:'reports.view',payroll:'payroll.view',services:'pricing.view',catalog:'pricing.view',team:'team.view',testing:'database.view'};
 const visibleView=id=>id==='invoices'?!practiceMode&&can('invoices.view')&&can('finance.view')&&can('workorders.view'):practiceMode&&!['training','customers','projects','workorders'].includes(id)?false:id==='calendar'?['projects.view','workorders.view','staff.view','vehicles.view','dashboard.view'].some(can):id==='spend-clock'?me?.role==='admin'&&!isTestDocument:id==='trash'?me?.role==='admin':['team','changelog'].includes(id)?me?.role==='admin':can(viewPermissions[id]);
 
 const formPermissions={'edit-workorder-details':'workorder.update','workorder-undo-closeout':'workorder.return',customer:'customer.create',contact:'contact.create',project:'project.create','new-project':'project.create','project-contact':'project.contact','clock-setup':'clock.in',
  workorder:'workorder.create',approve:'workorder.approve',change:'change.create','log-time':'entry.add','log-materials':'entry.add','client-markup':'pricing.client','project-rate':'pricing.project','project-invoice':'invoice.group',
  'workorder-print':'workorders.view','project-invoice-print':'invoices.view','legacy-print':'invoices.view',
- 'invoice-office-handoff':'invoice.group','prepared-invoice-print':'invoice.group','record-prepared-quickbooks':'invoice.group',
+ 'prepared-invoice-print':'invoice.group','record-prepared-quickbooks':'invoice.group',
  close:'workorder.close',review:'workorder.review','warehouse-receive':'inventory.receive',
  'warehouse-item':'catalog.create',service:'catalog.create',invoice:'invoice.record',payment:'invoice.pay',catalog:'catalog.create',reserve:'settings.reserve'};
 function nav(){
- const groups=[['Field work',['dashboard','calendar','workorders',...(!can('dashboard.view')?['tickets']:[]),'projects','customers','inventory','notifications','staff']],
+ const groups=[['Field work',['dashboard','calendar','workorders','projects','customers','inventory','notifications','staff']],
   ['Office',['estimates','invoices','services','catalog','money','reports','payroll']],['Admin',['training','team','fleet','testing','changelog','spend-clock','trash']]];
  const rail=$('#nav'), priorScroll=rail.scrollLeft;
  rail.setAttribute('aria-label','Workspace navigation');
@@ -621,8 +621,13 @@ function printDocument(markup,{payroll=false,workOrder=null}={}){
 }
 const invoiceLayouts=[['totals','Total time + total materials'],['crew','Crew time + total materials'],
  ['crew-materials','Crew time + itemized materials'],['itemized','Itemized time + itemized materials']];
+const invoicePacketUrl=(id,file='invoice')=>'/api/invoice-packet?id='+encodeURIComponent(id)+'&file='+encodeURIComponent(file);
 const invoicePacketLink=(id,file,label)=>'<a target="_blank" rel="noopener noreferrer" href="'+
- esc('/api/invoice-packet?id='+encodeURIComponent(id)+'&file='+encodeURIComponent(file))+'">'+esc(label)+'</a>';
+ esc(invoicePacketUrl(id,file))+'">'+esc(label)+'</a>';
+function printPreparedInvoice(id){
+ const link=document.createElement('a');
+ link.href=invoicePacketUrl(id);link.target='_blank';link.rel='noopener noreferrer';link.click();
+}
 export function openPreparedInvoice(id,{focusNumber=false}={}){
  if(!can('invoice.group')||!can('invoices.view')||!can('finance.view')||!can('workorders.view')||practiceMode)return;
  const draft=(data.projectInvoiceDrafts||[]).find(item=>item.id===id);
@@ -630,21 +635,19 @@ export function openPreparedInvoice(id,{focusNumber=false}={}){
  const office=data.invoiceOfficeEmail||{};
  const renderLink=(file,label)=>invoicePacketLink(id,file,label);
  const handoff=draft.handoff;
- const sendButton=!handoff?'<button type="button" class="primary" id="sendOfficePacket">Email to Office Admin</button>':'';
- const message=handoff?.status==='accepted'?'Sent to '+handoff.to+' (accepted by the mail server).':
+ const sendButton='<button type="button" class="primary" id="sendOfficePacket">'+officeEmailLabel(handoff)+'</button>';
+ const message=handoff?.status==='accepted'?'Mail service accepted this packet for '+handoff.to+'. Delivery is not confirmed.':
   handoff?'Office email is pending or unconfirmed. Check with the office before resending.':
   office.enabled?'Ready for the office.':'Office email isn’t configured. Download the PDFs to hand them off manually.';
  const discard='<button type="button" class="secondary" id="discardPreparedInvoice">Discard BCI Invoice</button>';
  modal('BCI invoice '+draft.reference,
-  '<div class="notice">'+esc(message)+'</div><div class="actions">'+renderLink('invoice','BCI invoice PDF')+
-  '<button type="button" class="secondary" id="printPreparedInvoice">Print preview</button>'+sendButton+'</div>'+
+  '<div class="notice">'+esc(message)+'</div><div class="actions">'+renderLink('invoice','View / print invoice PDF')+sendButton+'</div>'+
   '<h3>Work order attachments</h3><ul>'+draft.snapshot.orders.map(order=>'<li>'+renderLink(order.id,order.title+' · PDF')+'</li>').join('')+'</ul>'+
   f('number','QuickBooks invoice number',{required:true})+
   '<p class="muted">Record the number only after creating the invoice in QuickBooks. It is then linked to every work order in this packet.</p>'+discard,
   values=>send('invoice.link',{id,number:values.number}),
   '<p>This BCI invoice does not mark work billed. Record the QuickBooks number when the office has it.</p>');
  $('#actionForm button[type=submit]').textContent='Record QuickBooks Number';
- $('#printPreparedInvoice').onclick=()=>printDocument(invoiceDocument({...draft.snapshot,bciReference:draft.reference}));
  $('#discardPreparedInvoice').onclick=()=>{
   if(window.confirm('Discard this BCI invoice? The work orders stay unbilled. This will not undo an email or any QuickBooks work.'))
    send('invoice.discard',{id,confirmation:'DISCARD'}).then(()=>{$('#modal').hidden=true;}).catch(error=>show(error.message,true));
@@ -652,29 +655,59 @@ export function openPreparedInvoice(id,{focusNumber=false}={}){
  if(focusNumber)$('#f_number').focus();
  if(sendButton)$('#sendOfficePacket').onclick=()=>openInvoiceOfficeHandoff(id);
 }
+const canOfficeEmail=()=>!isTestDocument&&!me?.permissionTestMode&&['invoice.group','workorders.view','invoices.view','finance.view'].every(can);
+function showOfficeEmailPrerequisites(label,steps,onPrepare){
+ modal(label,'<ol>'+steps.map(step=>'<li>'+esc(step)+'</li>').join('')+'</ol>',()=>{});
+ const button=$('#actionForm button[type=submit]');
+ button.textContent=onPrepare?'Create BCI Invoice':'Close';
+ if(onPrepare){
+  button.type='button';button.onclick=onPrepare;
+ }
+}
+function openWorkOrderOfficeEmail(w){
+ const allowed=canOfficeEmail();
+ const draft=allowed?(data.projectInvoiceDrafts||[]).find(item=>item.workorderIds.includes(w.id)):null;
+ const linked=allowed&&(data.projectInvoices||[]).find(item=>item.id===w.invoice?.groupId);
+ const parent=project(w.projectId);
+ const projectAvailable=!!parent&&!!customer(parent.customerId);
+ const steps=officeEmailPrerequisites({order:w,draft,office:data.invoiceOfficeEmail,allowed,practice:practiceMode,projectAvailable,internal:internalBillingOrder(parent,w)});
+ if(!steps.length)return openInvoiceOfficeHandoff(draft.id);
+ const canPrepare=allowed&&!practiceMode&&!w.billingHidden&&projectAvailable&&!draft&&readyForProgress(parent,w);
+ showOfficeEmailPrerequisites(officeEmailLabel(draft?.handoff||linked?.officeHandoff),steps,canPrepare?()=>openProjectInvoice(w,undefined,{officeHandoff:true}):null);
+}
 function openInvoiceOfficeHandoff(id){
- if(!can('invoice.group')||!can('invoices.view')||!can('finance.view')||!can('workorders.view')||practiceMode)return;
+ if(!canOfficeEmail()||practiceMode)return;
  const draft=(data.projectInvoiceDrafts||[]).find(item=>item.id===id);
  if(!draft)return show('Prepared invoice unavailable. Refresh and try again.',true);
  const office=data.invoiceOfficeEmail||{};
- if(draft.handoff)return openPreparedInvoice(id);
-  if(!office.enabled)return show('Configure the office recipient and outgoing mailbox before sending. The PDFs can still be downloaded.',true);
-  const {subject,message}=invoiceHandoffText(draft);
-  modal('Email to Office Admin',
-   '<p><b>To:</b> '+esc(office.to)+'</p><p><b>Subject:</b> '+esc(subject)+'</p>'+
-   '<div class="ticket-text">'+esc(message)+'</div><p><b>Attachments:</b></p><ul><li>'+invoicePacketLink(id,'invoice','BCI invoice PDF')+'</li>'+
-   draft.snapshot.orders.map(order=>'<li>'+invoicePacketLink(id,order.id,order.title+' · PDF')+'</li>').join('')+'</ul>'+
-   '<label><input type="checkbox" name="confirmed" required> I reviewed the recipient and packet.</label>',
-   async values=>{
-    if(!values.confirmed)throw Error('Confirm the invoice packet before sending.');
-    const response=await fetch('/api/invoice-office-email',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id,confirmation:'SEND'})});
-    const body=await response.json();
-    if(!response.ok||!body.accepted)throw Error(body.error||'The email server did not confirm acceptance.');
-    await reload().catch(()=>{});
-    show('Invoice packet sent to '+body.to+' (accepted by the mail server).');
-    setTimeout(()=>openPreparedInvoice(id),0);
-   });
-  $('#actionForm button[type=submit]').textContent='Send Invoice Packet';
+ const label=officeEmailLabel(draft.handoff);
+ const steps=officeEmailPrerequisites({draft,office});
+ if(steps.length)return showOfficeEmailPrerequisites(label,steps);
+ const resend=draft.handoff?.status==='accepted';
+ const {subject,message}=invoiceHandoffText(draft,{resend});
+ modal(label,
+  (resend?'<p class="notice">The mail service already accepted this packet. This sends another copy of the same invoice and work orders, not a new invoice.</p>':'')+
+  '<p><b>From:</b> '+esc(office.from)+'</p><p><b>To:</b> '+esc(office.to)+'</p>'+
+  '<label>Subject <input name="subject" type="text" maxlength="180" required value="'+esc(subject.slice(0,180))+'"></label>'+
+  '<label>Message <textarea name="message" rows="8" maxlength="5000" required>'+esc(message.slice(0,5000))+'</textarea></label>'+
+  '<p><b>Attachments:</b> Open any PDF to review or print the exact document that will be sent.</p><ul><li>'+invoicePacketLink(id,'invoice','BCI invoice PDF')+'</li>'+
+  draft.snapshot.orders.map(order=>'<li>'+invoicePacketLink(id,order.id,order.title+' · PDF')+'</li>').join('')+'</ul>'+
+  '<label><input type="checkbox" name="confirmed" required> '+(resend?'I reviewed the recipient and packet and confirm sending another copy.':'I reviewed the recipient and packet.')+'</label>',
+  async values=>{
+   if(!values.confirmed)throw Error('Confirm the invoice packet before sending.');
+   const response=await fetch('/api/invoice-office-email',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({
+    id,confirmation:resend?'RESEND':'SEND',previousHandoff:resend?officeHandoffRevision(draft.handoff):undefined,
+    subject:values.subject,message:values.message,mailRevision:office.revision})});
+   const body=await response.json();
+   if(!response.ok||!body.accepted){
+    if([409,502].includes(response.status))await reload().catch(()=>{});
+    throw Error(body.error||'The email server did not confirm acceptance.');
+   }
+   await reload().catch(()=>{});
+   show('Mail service accepted the invoice packet for '+body.to+'. Delivery is not confirmed.');
+   setTimeout(()=>openPreparedInvoice(id),0);
+  });
+ $('#actionForm button[type=submit]').textContent=resend?'Re-send Invoice Packet':'Send Invoice Packet';
 }
 function openProjectInvoice(w,billingStage='progress',{officeHandoff=false}={}){
  const prepared=(data.projectInvoiceDrafts||[]).find(inv=>inv.workorderIds.includes(w.id));
@@ -729,7 +762,7 @@ let journalNoteEditor=null;
 function render(){
  journalNoteEditor=null;
  nav();
- const views={calendar:calendarPage,fleet:fleetPage,staff:staffPage,invoices:invoicesPage,estimates:estimatesPage,training:trainingPage,notifications:notificationsPage,tickets:ticketsPage,dashboard,customers,projects:projectsHub,workorders,inventory:warehouse,money:moneyPage,reports,payroll:payrollPage,services:servicesPage,catalog:catalogPage,team:teamPage,testing:testingPage,'spend-clock':spendClockPage,changelog:changelogPage,trash:trashPage};
+ const views={calendar:calendarPage,fleet:fleetPage,staff:staffPage,invoices:invoicesPage,estimates:estimatesPage,training:trainingPage,notifications:notificationsPage,dashboard,customers,projects:projectsHub,workorders,inventory:warehouse,money:moneyPage,reports,payroll:payrollPage,services:servicesPage,catalog:catalogPage,team:teamPage,testing:testingPage,'spend-clock':spendClockPage,changelog:changelogPage,trash:trashPage};
  const allowed=visibleView(view);
  const content=!allowed?'<section class="panel"><h1>No module access</h1><p>Ask your administrator to assign a permission profile.</p></section>':
   view!=='workorders'&&managingRecords()?recordManager():
@@ -765,7 +798,7 @@ let initialLink=true;
 let practiceMode=false;
 try{
  const link=new URLSearchParams(window.location.search);
- const liveLink=['ticket','tickets','intake','notifications','spend-clock'].some(key=>link.has(key));
+ const liveLink=['intake','workorder','notifications','spend-clock'].some(key=>link.has(key));
  practiceMode=!liveLink&&sessionStorage.getItem('bci-practice')==='1';
  if(liveLink)sessionStorage.removeItem('bci-practice');
 }catch{}
@@ -864,8 +897,11 @@ async function reload(){
    if(query.has('calendar')&&visibleView('calendar'))view='calendar';
    if(query.has('estimate')&&visibleView('estimates'))view='estimates';
    if(query.has('notifications')&&can('notification.view'))view='notifications';
-   if((query.has('ticket')||query.has('tickets')||query.has('intake'))&&can('tickets.view')){
-    view='tickets';selectTicketLink(query.get('ticket'),query.has('intake')&&Boolean(data.mailIntake),query.get('tickets'));
+   if(query.has('workorder')&&can('workorders.view')&&wo(query.get('workorder'))){
+    view='workorders';selectedWO=query.get('workorder');
+   }
+   if(query.has('intake')&&can('staff.view')&&data.mailIntake){
+    view='staff';setTimeout(()=>document.querySelector('#email-intake')?.scrollIntoView?.({block:'start'}),0);
    }
   }
  }
@@ -1221,14 +1257,14 @@ function openForm(kind,entryId){if(formPermissions[kind]&&!can(formPermissions[k
  case 'close':return modal('Submit completed work order','',()=>send('workorder.close',{workorderId:w.id}),'<div class="notice green">A snapshot of every entry and signed change will be preserved for review.</div>');
  case 'workorder-print':return w&&can('workorders.view')?printDocument(workOrderDocument(w),{workOrder:w}):undefined;
  case 'project-invoice':return can('invoice.group')&&w?openProjectInvoice(w):undefined;
- case 'invoice-office-handoff':return w?openProjectInvoice(w,undefined,{officeHandoff:true}):undefined;
+ case 'invoice-office-handoff':return w?openWorkOrderOfficeEmail(w):undefined;
  case 'record-prepared-quickbooks':
  case 'prepared-invoice-print': {
   if(!w||!can('finance.view')||!can('invoices.view')||w.billingHidden||practiceMode)return;
   const packet=(data.projectInvoiceDrafts||[]).find(item=>item.workorderIds.includes(w.id));
   if(!packet)return;
   if(kind==='record-prepared-quickbooks')return openPreparedInvoice(packet.id,{focusNumber:true});
-  return printDocument(invoiceDocument({...packet.snapshot,bciReference:packet.reference}));
+  return printPreparedInvoice(packet.id);
  }
  case 'project-invoice-print': {
   if(!can('finance.view')||!can('invoices.view')||!w?.invoice?.groupId)return;
@@ -1509,7 +1545,7 @@ document.addEventListener('bci:ticket-invoice',event=>{
  const order=wo(event.detail);
  if(order)openProjectInvoice(order);
 });
-export { workOrderDocument, invoicesPage, printDocument, estimatesPage, trainingPage, practiceMode, setPracticeMode, practiceNavigate, notificationsPage, ticketsPage, openCatalogEditor, applyTheme, approveChange, assignProjectContact, bill, billingName, can, card, catalog, catalogPage, choose, clientOptions, clockPanel, contactFields, contactLine, contactOptions, contactPayload, contactQuery, createProjectFromHub, creationGuide, csvValue, customer, customerHelp, customerLaborSummary, customers, dashboard, data, databaseCell, databaseMode, detail, empty, esc, f, fmt, formPermissions, guidedClient, guidedContact, head, hoursLabel, initSignature, warehouse, invoiceDocument, invoiceLayouts, jobContact, labelFor, me, modal, moneyCustomer, moneyPage, moneyStatus, nav, navItems, openCatalogImport, openClientMarkup, openCustomerImport, openForm, openPartPricing, openProjectInvoice, openProjectRate, openWorkEntry, payrollDetail, payrollDraft, payrollExport, payrollPage, priceField, profileForm, project, projectClient, projectDetail, projectFilter, projectLabel, projectsHub, reload, render, reportEnd, reportStart, reportType, reports, roundMoney, selectedProject, selectedWO, send, serviceCategories, serviceCategoryField, setupClock, show, showDatabase, showPayrollReview, signFields, status, systemTheme, table, teamPage, testingPage, testingRequest, changelogPage, servicesPage, themeToggle, today, userForm, view, visibleView, wireContactFields, wo, workorders };
+export { workOrderDocument, invoicesPage, printDocument, estimatesPage, trainingPage, practiceMode, setPracticeMode, practiceNavigate, notificationsPage, openCatalogEditor, applyTheme, approveChange, assignProjectContact, bill, billingName, can, card, catalog, catalogPage, choose, clientOptions, clockPanel, contactFields, contactLine, contactOptions, contactPayload, contactQuery, createProjectFromHub, creationGuide, csvValue, customer, customerHelp, customerLaborSummary, customers, dashboard, data, databaseCell, databaseMode, detail, empty, esc, f, fmt, formPermissions, guidedClient, guidedContact, head, hoursLabel, initSignature, warehouse, invoiceDocument, invoiceLayouts, jobContact, labelFor, me, modal, moneyCustomer, moneyPage, moneyStatus, nav, navItems, openCatalogImport, openClientMarkup, openCustomerImport, openForm, openPartPricing, openProjectInvoice, openProjectRate, openWorkEntry, payrollDetail, payrollDraft, payrollExport, payrollPage, priceField, profileForm, project, projectClient, projectDetail, projectFilter, projectLabel, projectsHub, reload, render, reportEnd, reportStart, reportType, reports, roundMoney, selectedProject, selectedWO, send, serviceCategories, serviceCategoryField, setupClock, show, showDatabase, showPayrollReview, signFields, status, systemTheme, table, teamPage, testingPage, testingRequest, changelogPage, servicesPage, themeToggle, today, userForm, view, visibleView, wireContactFields, wo, workorders };
 
 document.addEventListener('bci:open-project',event=>{
  if(!can('projects.view')||!project(event.detail))return;

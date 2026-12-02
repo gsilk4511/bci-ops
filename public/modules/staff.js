@@ -1,3 +1,4 @@
+import {emailIntakePanel} from './mail-intake.js';
 import {can, data, esc, f, head, me, modal, practiceMode, render, send, show, table, today} from '../app.js';
 
 import {profileCard, directoryProfile, personalProfileFields, personalProfilePayload, bindProfileEditor} from './staff-profile.js';
@@ -141,6 +142,7 @@ export function staffPage() {
    ${profileCard(profile)}
    <p class="bci-staff-private"><strong>Only visible to you and authorized admins:</strong> ${esc(profile.contactEmail||'')} · Pay scale: ${esc(profile.payScale||'Not set')} · Vacation: ${number(profile.vacationHours)} h · Sick: ${number(profile.sickHours)} h</p>
    ${can('staff.profile')?action('profile','Open Profile Studio'):''}</section>`
+  +(practiceMode?'':emailIntakePanel())
   +(can('businessManager.view')?businessManagerPanel(staff.businessManager,can('businessManager.manage')):'')
   +`<section class="panel"><h2>My work orders &amp; projects</h2>
    <div class="bci-staff-totals">

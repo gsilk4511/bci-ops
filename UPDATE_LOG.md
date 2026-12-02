@@ -1,3 +1,11 @@
+# 0.10.36 — Office email checklist and Profile intake
+
+- Billing always shows the office email entry with a checklist or confirmed resend. The Service Desk page and links are removed; email intake lives in My Time & Profile. Existing data is preserved.
+
+# 0.10.35 — Office packet print parity
+
+- Match the office invoice and work-order attachments to regular print structure. Prepared invoice preview and email use the same PDF. Existing email configuration and QuickBooks workflow are unchanged.
+
 # 0.10.34 — Work order billing menu
 
 - Moved invoice workflows and office actions into Billing, just left of Actions. Billing Summary is a journal view, Receipts sit below the journal, and job details are in Approved Scope. The signature stays in the saved record and printable work order, not the live detail view. Removed the separate customer-facing labor summary card.

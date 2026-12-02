@@ -42,7 +42,7 @@ export function trainingPage() {
   return head('Guided Training','Practice workspace','Learn the job workflow using sample records.',choices)+
     '<section class="panel"><h2>Practice a job from start to finish</h2><p>Available steps follow your account permissions.</p>'+
     '<ol>'+lessons.map(lesson=>'<li>'+esc(lesson.title)+'</li>').join('')+'</ol>'+
-    '<p>In BCI Ops, a ticket tracks a request or follow-up. A work order records the field scope, approvals, time and materials for a job.</p>'+
+    '<p>In BCI Ops, a work order records the field scope, approvals, time and materials for a job.</p>'+
     (allowed?'<button class="secondary" data-training="restart">Reset my practice workspace</button>':'')+
     (allowed&&!practiceMode&&me.role==='admin' ? ' <button class="secondary" data-training="reset-all">Reset all practice workspaces</button>' : '')+'</section>';
 }

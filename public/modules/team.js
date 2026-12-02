@@ -28,11 +28,7 @@ export function teamPage(){
  <section class="panel"><h2>Teammates</h2><button type="button" class="secondary" data-time-attribution>Reconcile employee time</button>${table(['Email','Access level','Status',''],users)}</section>
  <section class="panel"><div class="flex"><h2>Saved access levels</h2><button class="primary" data-open="profile">+ Profile</button></div>
  ${table(['Profile','Access summary','Active users',''],saved)}</section>
- ${data.mailIntake?`<section class="panel"><h2>Microsoft 365 intake</h2>
- <p>${esc(data.mailIntake.enabled?data.mailIntake.address:'Mailbox setup required')}</p>
- <p>Last successful sync · ${esc(data.mailIntake.lastSuccess?new Date(data.mailIntake.lastSuccess).toLocaleString():'—')}</p>
- ${data.mailIntake.error?`<p class="warn">${esc(data.mailIntake.error)}</p>`:''}
- <a href="/?intake=1">Open email intake</a></section>`:''}`;
+`;
 }
 
 

@@ -24,6 +24,7 @@ test('My Time shows the five-week grid and refreshes the current session without
   './staff-contribution-admin.js':{contributionYear:()=>2026,openCompensationProfile:()=>'',rateLabel:()=>''},
   './business-manager.js':{businessManagerPanel:()=>''},
   './profile-weather.js':{profileWeatherCard:()=>'<aside>Weather · Barre</aside>'},
+  './mail-intake.js':{emailIntakePanel:()=>''},
   './spend-clock.js':{marketFeedCard:()=>'<aside>Market Signals</aside>'},
   './staff-pay-period.js':{staffPayPeriodPanel:()=>'<h2>My pay period</h2>'},
   './staff-workspace-theme.js':{staffWorkspaceTheme:(_style,content)=>content}

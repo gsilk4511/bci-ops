@@ -1,12 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
+import {createHash} from 'node:crypto';
 import {mkdtemp,readFile,writeFile,rm} from 'node:fs/promises';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {fileURLToPath} from 'node:url';
 import {setTimeout as sleep} from 'node:timers/promises';
 import {applyAction,seed} from '../Models/lib.js';
+import {officeHandoffRevision} from '../public/modules/invoice-office-readiness.js';
 import {deposits} from '../Models/project-workflow.js';
 import {recordPrincipal,scopeState,authorizeRecordAction} from '../Models/record-scope.js';
 
@@ -53,23 +55,39 @@ test('scoped users cannot see or use another office packet or stale work order t
  applyAction(state,'invoice.discard',{id:draft.id,confirmation:'DISCARD'},actor);
  assert.equal(state.projectInvoiceDrafts.length,0);
 });
-test('HTTP handoff emails one invoice and both work-order PDFs, then links without a second email', {timeout:20000},async()=>{
+for(const provider of ['smtp','microsoft365'])test(provider+': HTTP handoff sends matching PDFs, allows only a freshly confirmed resend, and links without another email', {timeout:20000},async()=>{
  const {state,first,second,options}=setup();
  const dir=await mkdtemp(join(tmpdir(),'bci-invoice-packet-')),file=join(dir,'state.json'),capture=join(dir,'packet.jsonl');
  await writeFile(file,JSON.stringify(state));
  const mock=`import nodemailer from 'nodemailer';
  import {appendFile} from 'node:fs/promises';
+ import {createHash} from 'node:crypto';
+ const hash=content=>createHash('sha256').update(content).digest('hex');
  nodemailer.createTransport=()=>({sendMail:async message=>{
   await appendFile(process.env.MAIL_CAPTURE,JSON.stringify({to:message.to.address,subject:message.subject,text:message.text,
-   files:message.attachments.map(file=>[file.filename,file.contentType,file.content.subarray(0,5).toString()])})+'\\n');
+   files:message.attachments.map(file=>[file.filename,file.contentType,hash(file.content)])})+'\\n');
   return {accepted:[message.to.address]};
  }});
+ let attempts=0;
+ globalThis.fetch=async(url,options)=>{
+  if(String(url).startsWith('https://login.microsoftonline.com/'))return Response.json({access_token:'test-only',expires_in:3600});
+  if(!String(url).startsWith('https://graph.microsoft.com/'))throw Error('Unexpected external fetch');
+  if(++attempts===1)return new Response(null,{status:429,headers:{'Retry-After':'1'}});
+  const message=JSON.parse(options.body).message;
+  if(message.subject==='Throttle resend')return new Response(null,{status:429,headers:{'Retry-After':'1'}});
+  await appendFile(process.env.MAIL_CAPTURE,JSON.stringify({to:message.toRecipients[0].emailAddress.address,
+   subject:message.subject,text:message.body.content,files:message.attachments.map(file=>
+    [file.name,file.contentType,hash(Buffer.from(file.contentBytes,'base64'))])})+'\\n');
+  return new Response(null,{status:202});
+ };
  await import('./Server/server.js');`;
  const p=spawn(process.execPath,['--input-type=module','-e',mock],{cwd:root,env:{PATH:process.env.PATH,APP_AUTH_MODE:'local',
   HOST:'127.0.0.1',PORT:'0',DB_PROVIDER:'json',DATA_FILE:file,MAIL_CAPTURE:capture,
   BCI_WORK_ORDER_EMAIL_ENABLED:'YES',BCI_WORK_ORDER_SMTP_HOST:'smtp.example.invalid',BCI_WORK_ORDER_SMTP_PORT:'587',
   BCI_WORK_ORDER_SMTP_USER:'test',BCI_WORK_ORDER_SMTP_PASSWORD:'test-only',BCI_WORK_ORDER_EMAIL_FROM:'work@example.invalid',
-  BCI_OFFICE_INVOICE_EMAIL:'office@example.invalid'}});
+  BCI_OFFICE_INVOICE_EMAIL:'office@example.invalid',BCI_WORK_ORDER_EMAIL_PROVIDER:provider,
+  BCI_WORK_ORDER_GRAPH_TENANT_ID:'11111111-1111-1111-1111-111111111111',BCI_WORK_ORDER_GRAPH_CLIENT_ID:'22222222-2222-2222-2222-222222222222',
+  BCI_WORK_ORDER_GRAPH_CLIENT_SECRET:'test-only'}});
  let log='';p.stdout.on('data',b=>log+=b);p.stderr.on('data',b=>log+=b);
  try{
   for(let i=0;i<120&&!/127\.0\.0\.1:\d+/.test(log)&&p.exitCode===null;i++)await sleep(30);
@@ -78,24 +96,66 @@ test('HTTP handoff emails one invoice and both work-order PDFs, then links witho
   const act=(action,data)=>post('/api/action',{action,data});
   let r=await act('invoice.prepare',options);assert.equal(r.status,200,await r.clone().text());
   const {id,reference}=(await r.json()).result;
-  r=await fetch(base+'/api/invoice-packet?id='+id+'&file='+second.id);
-  assert.equal(r.status,200);assert.equal(Buffer.from(await r.arrayBuffer()).subarray(0,5).toString(),'%PDF-');
+  const previews=[];
+  for(const selected of ['invoice',first.id,second.id]){
+   r=await fetch(base+'/api/invoice-packet?id='+id+'&file='+encodeURIComponent(selected));
+   assert.equal(r.status,200);
+   const pdf=Buffer.from(await r.arrayBuffer());
+   assert.equal(pdf.subarray(0,5).toString(),'%PDF-');
+   previews.push([r.headers.get('content-disposition').match(/filename="([^"]+)"/)[1],
+    'application/pdf',createHash('sha256').update(pdf).digest('hex')]);
+  }
+  for(const [i,order] of [first,second].entries()){
+   const regular=await fetch(base+'/api/work-order-pdf?id='+encodeURIComponent(order.id));
+   assert.equal(regular.status,200);
+   const hash=createHash('sha256').update(Buffer.from(await regular.arrayBuffer())).digest('hex');
+   assert.equal(hash,previews[i+1][2],'Standalone work-order PDF and packet attachment match');
+  }
   assert.equal((await fetch(base+'/api/invoice-packet?id='+id+'&file=wrong')).status,404);
-  const payload={id,confirmation:'SEND',to:'override@example.invalid'};
+  const edited=provider==='microsoft365'?{subject:'Reviewed invoice '+reference,message:'Please process this reviewed packet.'}:{};
+  const payload={id,confirmation:'SEND',to:'override@example.invalid',...edited};
   assert.equal((await post('/api/invoice-office-email',payload,'https://other.example.invalid')).status,403);
   assert.equal((await post('/api/invoice-office-email',{id,confirmation:'no'})).status,400);
+  if(provider==='microsoft365'){
+   assert.equal((await post('/api/invoice-office-email',{...payload,subject:'Invalid\nsubject'})).status,400);
+   const rejected=await post('/api/invoice-office-email',payload);
+   assert.equal(rejected.status,429,await rejected.clone().text());
+   assert.equal(JSON.parse(await readFile(file,'utf8')).projectInvoiceDrafts[0].handoff,undefined);
+  }
   r=await post('/api/invoice-office-email',payload);assert.equal(r.status,200,await r.clone().text());
   assert.equal((await post('/api/invoice-office-email',payload)).status,409);
   const [record]=JSON.parse('['+(await readFile(capture,'utf8')).trim().split('\n').join(',')+']');
   assert.equal(record.to,'office@example.invalid');assert.ok(record.subject.includes(reference));
-  assert.match(record.text,/email section[\s\S]*QuickBooks invoice number/);
+  if(provider==='microsoft365'){
+   assert.equal(record.subject,edited.subject);
+   assert.equal(record.text,edited.message);
+  }else assert.match(record.text,/email section[\s\S]*QuickBooks invoice number/);
   assert.equal(record.files.length,3);
-  assert.ok(record.files.every(row=>row[1]==='application/pdf'&&row[2]==='%PDF-'));
+  assert.deepEqual(record.files,previews,'Office handoff sends the exact PDFs available to review and print');
   let stored=JSON.parse(await readFile(file,'utf8'));
   assert.ok(stored.workorders.every(w=>!w.invoice));assert.equal(stored.projectInvoiceDrafts[0].handoff.status,'accepted');
+  const prior=stored.projectInvoiceDrafts[0].handoff;
+  const resend={id,confirmation:'RESEND',previousHandoff:officeHandoffRevision(prior)};
+  assert.equal((await post('/api/invoice-office-email',{...resend,previousHandoff:'stale'})).status,409);
+  if(provider==='microsoft365'){
+   assert.equal((await post('/api/invoice-office-email',{...resend,subject:'Throttle resend',message:'Test'})).status,429);
+   assert.deepEqual(JSON.parse(await readFile(file,'utf8')).projectInvoiceDrafts[0].handoff,prior);
+  }
+  const results=await Promise.all([post('/api/invoice-office-email',resend),post('/api/invoice-office-email',resend)]);
+  assert.deepEqual(results.map(result=>result.status).sort(),[200,409]);
+  assert.equal((await post('/api/invoice-office-email',resend)).status,409,'stale review cannot resend again');
+  const sent=(await readFile(capture,'utf8')).trim().split('\n').map(JSON.parse);
+  assert.equal(sent.length,2);
+  assert.deepEqual(sent[1].files,previews);
+  assert.match(sent[1].subject,/Copy of BCI invoice packet/);
+  assert.match(sent[1].text,/do not create a duplicate/);
+  const newest=JSON.parse(await readFile(file,'utf8')).projectInvoiceDrafts[0].handoff;
+  assert.notEqual(newest.attemptId,prior.attemptId);
+  assert.equal(newest.previousAccepted.attemptId,prior.attemptId);
   r=await act('invoice.link',{id,number:'QB-123'});assert.equal(r.status,200,await r.clone().text());
   stored=JSON.parse(await readFile(file,'utf8'));
   assert.deepEqual([first,second].map(order=>[order.id,stored.workorders.find(w=>w.id===order.id).invoice.number]),[[first.id,'QB-123'],[second.id,'QB-123']]);
   assert.equal(stored.projectInvoices[0].officeHandoff.status,'accepted');
+  assert.equal((await post('/api/invoice-office-email',{...resend,previousHandoff:newest.attemptId})).status,404);
  }finally{p.kill();await rm(dir,{recursive:true,force:true});}
 });

@@ -1,4 +1,4 @@
-import PDFDocument from 'pdfkit';
+import {printPdf} from './print-pdf-layout.js';
 import {createHash} from 'node:crypto';
 import {printJournalEntries} from '../public/modules/work-order-journal.js';
 import {entryCharge,isTripCharge} from '../public/modules/work-entry-charge.js';
@@ -54,59 +54,34 @@ export const workOrderPdfRevision=data=>createHash('sha256').update(JSON.stringi
 
 export async function renderWorkOrderPdf(data,{logo}={}){
  if(Buffer.byteLength(JSON.stringify(data))>2_000_000)throw Error('This work order is too large to email. Use Print / Save PDF instead.');
- const doc=new PDFDocument({size:'LETTER',margin:44,bufferPages:true,info:{Title:data.title,Author:'BCI ELITE',
-  CreationDate:new Date(0),ModDate:new Date(0)}});
- const done=new Promise((ok,no)=>{
-  const chunks=[];doc.on('data',chunk=>chunks.push(chunk));doc.on('end',()=>ok(Buffer.concat(chunks)));doc.on('error',no);
- });
- const main='#172820',green='#286747',muted='#4b6256',accent='#ed8934';
- const left=44,width=524;
- const put=(str,opt={})=>doc.font(opt.bold?'Helvetica-Bold':'Helvetica').fontSize(opt.size||10).fillColor(opt.color||main)
-  .text(safe(str),left,doc.y,{width,lineGap:2,...(opt.right?{align:'right'}:{})});
- const rule=()=>{doc.moveTo(left,doc.y).lineTo(left+width,doc.y).strokeColor('#c7d5cc').lineWidth(.6).stroke();doc.moveDown(.35);};
- const room=n=>{if(doc.y+n>744)doc.addPage();};
- const header=label=>{room(44);doc.moveDown(.72);put(label,{bold:true,size:10,color:green});rule();};
- const row=(label,value)=>{put(label+'  '+(value||'—'));};
- if(logo){try{doc.image(logo,left,42,{fit:[42,42]});}catch{}}
- doc.font('Helvetica-Bold').fontSize(18).fillColor(main).text('BCI ELITE',logo?96:left,44);
- doc.font('Helvetica').fontSize(8).fillColor(muted).text('BEVINS CABLE INTEGRATIONS LLC',logo?96:left,66);
- doc.y=97;put('WORK ORDER',{bold:true,size:27});put(data.title+' · '+data.status,{bold:true,size:12});
- doc.moveDown(.32);doc.moveTo(left,doc.y).lineTo(left+width*.62,doc.y).strokeColor(accent).lineWidth(3).stroke();
- doc.moveTo(left+width*.62,doc.y).lineTo(left+width,doc.y).strokeColor(green).stroke();doc.moveDown(.5);
- header('BILLING CLIENT');put(data.customer,{bold:true});if(data.address)put(data.address);
- header('JOB DETAILS');row('Project:',data.project);row('Jobsite:',data.site);row('Job contact:',data.contact);row('Client PO:',data.po);
- header('ORIGINAL SCOPE');put(data.scope||'—');put(data.signed,{bold:true});
+ const p=printPdf(data.title);
+ p.brand('WORK ORDER',data.title+' · '+data.status,{logo});
+ p.info('BILLING CLIENT',data.customer,data.address,'JOB DETAILS',[
+  ['Project',data.project],['Jobsite',data.site],['Job contact',data.contact],['Client PO',data.po]]);
+ p.heading('ORIGINAL SCOPE');p.write(data.scope||'—');p.gap(5);p.write(data.signed,{bold:true});
  if(data.signature){
   try{
-   const sig=doc.openImage(Buffer.from(png.exec(data.signature)[1],'base64'));
+   const sig=p.doc.openImage(Buffer.from(png.exec(data.signature)[1],'base64'));
    if(sig.width>0&&sig.height>0&&sig.width*sig.height<=4_000_000){
-    room(62);doc.image(sig,left,doc.y,{fit:[162,53]});doc.y+=57;
+    p.room(62);p.doc.image(sig,p.left,p.doc.y,{fit:[162,53]});p.gap(57);
    }
   }catch{}
  }
- if(data.signatureUnverified)put('Drawn signature captured. Signer identity was not independently verified.',{size:9,color:muted});
- if(data.changes.length){header('CHANGE ORDERS');for(const change of data.changes){
-  room(54);put(change.title,{bold:true});for(const item of change.items)put(item);put(change.summary,{size:9,color:muted});doc.moveDown(.35);
+ if(data.signatureUnverified){p.room(17);p.write('Drawn signature captured. Signer identity was not independently verified.');}
+ if(data.changes.length){p.heading('CHANGE ORDERS');for(const change of data.changes){
+  p.room(47);p.write(change.title,{bold:true});for(const item of change.items)p.write(item);
+  p.write(change.summary);p.gap(5);
  }}
- header('ORIGINAL FIELD JOURNAL');
- if(!data.journal.length)put('No records found.');
- for(const line of data.journal){
-  room(62);put([line.date,line.tech,'Qty: '+line.qty,'Charge: '+line.charge].filter(Boolean).join('  |  '),{size:9,color:muted});
-  put(line.name,{bold:true});if(line.notes)put(line.notes);doc.moveDown(.35);rule();
- }
- if(data.submitted)put(data.submitted,{size:9,color:muted});
- if(data.reviewed)put(data.reviewed,{size:9,color:muted});
- room(105);header('BILLING SUMMARY');
- for(const [label,value] of data.totals){
-  const y=doc.y,bold=label==='Total';
-  put(label,{bold});doc.y=y;put(value,{bold,right:true});
- }
- const pages=doc.bufferedPageRange();
- for(let i=0;i<pages.count;i++){
-  doc.switchToPage(pages.start+i);
-  doc.font('Helvetica').fontSize(8).fillColor(muted).text('BCI ELITE  ·  Work order and field journal',left,759,{lineBreak:false});
-  doc.text('Page '+(i+1)+' of '+pages.count,503,759,{lineBreak:false});
- }
- doc.end();
- return done;
+ p.heading('ORIGINAL FIELD JOURNAL',53);
+ p.table(['Date / Tech','Qty / Hours','Charge'],[.60,.20,.20],
+  data.journal.map(line=>({cells:[[line.date,line.tech].filter(Boolean).join('   '),line.qty,line.charge],
+   detail:[{text:line.name,bold:true},{text:line.notes}]})),
+  {rightFrom:1,empty:'No records found'});
+ if(data.submitted){p.room(20);p.gap(5);p.write(data.submitted);}
+ if(data.reviewed){p.room(20);p.gap(5);p.write(data.reviewed);}
+ p.heading('BILLING SUMMARY',110);
+ p.table(['Description','Amount'],[.70,.30],data.totals.map(cells=>({cells,emphasis:cells[0]==='Total'})),
+  {rightFrom:1,metaColor:'#182522'});
+ p.footer('BCI ELITE','Work order and field journal');
+ return p.finish();
 }

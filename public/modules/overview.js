@@ -9,18 +9,13 @@ const privateLayout=()=>Array.isArray(data.dashboardLayout)?data.dashboardLayout
 const rowAction=(name,label,id='')=>`<button type="button" class="secondary small" data-dash-action="${name}" data-dash-id="${esc(id)}">${label}</button>`;
 const orderLink=order=>`<button type="button" class="rowlink" data-wo="${esc(order.id)}">${esc(workOrderLabel(order,project(order.projectId)))}</button>`;
 const projectLink=project=>`<button type="button" class="rowlink" data-project="${esc(project.id)}">${esc(projectLabel(project))}</button>`;
-const tickets=()=>data.ticketOverview?.tickets||[];
 const compact=(rows,renderRow,blank='No work waiting.')=>rows.length?
  `<ul class="dashboard-list">${rows.map(renderRow).join('')}</ul>`:`<p class="muted">${esc(blank)}</p>`;
 const dateLabel=value=>value?String(value).slice(0,10):'';
 const descending=a=>[...a].sort((x,y)=>String(y.updatedAt||y.closeout?.at||y.createdAt||'').localeCompare(String(x.updatedAt||x.closeout?.at||x.createdAt||'')));
 
-function workRows(rows,{review=false}={}){
- const reviewTickets=new Map(tickets().filter(t=>t.kind==='review'&&t.status==='Ready for review').map(t=>[t.workorderId,t.id]));
- return compact(descending(rows),order=>{
-  const ticketId=review&&reviewTickets.get(order.id);
-  return `<li>${orderLink(order)}<small>${esc(labelFor(order))}${ticketId?` · <a href="/?ticket=${encodeURIComponent(ticketId)}">Review details</a>`:''}</small></li>`;
- });
+function workRows(rows){
+ return compact(descending(rows),order=>`<li>${orderLink(order)}<small>${esc(labelFor(order))}</small></li>`);
 }
 function renderProjects(rows){
  return compact(descending(rows),p=>{
@@ -45,7 +40,7 @@ function businessOverview(orders){
 }
 function content(id,orders){
  const projects=data.projects||[];
- if(id==='review')return workRows(orders.filter(o=>o.closeout&&!o.closeout.reviewedAt&&!o.invoice),{review:true});
+ if(id==='review')return workRows(orders.filter(o=>o.closeout&&!o.closeout.reviewedAt&&!o.invoice));
  if(id==='ready')return workRows(orders.filter(o=>o.closeout?.reviewedAt&&!o.invoice&&!o.internalTask&&!o.billingHidden));
  if(id==='payment')return workRows(orders.filter(o=>o.invoice&&!o.billingHidden&&o.invoice.status!=='paid'));
  if(id==='open-work')return workRows(orders.filter(o=>o.status==='released'))+navButton('All work orders','workorders');
@@ -54,8 +49,6 @@ function content(id,orders){
  if(id==='projects')return renderProjects(projects.filter(p=>!p.closedAt))+navButton('All projects','projects');
  if(id==='final-billing')return renderProjects(projects.filter(p=>p.closedAt&&orders.some(o=>o.projectId===p.id&&!o.invoice&&!o.internalTask&&!o.billingHidden&&(o.entries||[]).some(e=>entryCharge(e)>0))));
  if(id==='overview')return businessOverview(orders);
- if(id==='prospects')return compact(tickets().filter(t=>t.kind==='prospect'&&t.status!=='Completed'),t=>
-  `<li><a href="/?ticket=${encodeURIComponent(t.id)}">${esc(t.title)}</a><small>${esc([t.company,t.due&&'Due '+t.due].filter(Boolean).join(' · '))}</small></li>`);
  if(id==='warehouse')return compact((data.inventory||[]).filter(x=>x.quantity<0),x=>`<li>${esc(catalog(x.catalogId)?.name||'Part')} · ${esc(x.quantity)} · ${esc(x.location)}</li>`,'No shortages.')+navButton('Open Warehouse','inventory');
  if(id==='unbilled'){
   const unbilled=(data.moneyOrders||[]).filter(row=>row.stateKey==='unbilled');
@@ -74,7 +67,7 @@ export function dashboard(){
  const actions=editing?`<div class="gap dash-actions">
   ${remaining.length?`<label class="bci-visually-hidden" for="dashAdd">Card to add</label><select id="dashAdd"><option value="">Choose a card to add</option>${remaining.map(c=>`<option value="${c.id}">${esc(c.title)}</option>`).join('')}</select>`:''}
   ${remaining.length?rowAction('add','Add card'):''}${rowAction('reset','Reset layout')}${rowAction('cancel','Cancel')}${rowAction('save','Save layout')}</div>`:
-  `<div class="gap dash-actions">${rowAction('edit','Edit dashboard')}${can('tickets.view')?'<a href="/?tickets=workflow">Service desk</a>':''}
+  `<div class="gap dash-actions">${rowAction('edit','Edit dashboard')}
    ${can('workorder.create')?'<button class="primary" data-open="workorder">+ New Work Order</button>':''}</div>`;
  return head('Dashboard','Work queue','Review work orders, follow open projects, and keep billing moving.',actions)+
   (editing?'<p class="muted">Drag the top handle to move or the bottom corner to resize. Use Position &amp; size for keyboard controls. On phones, cards stack in grid order.</p>':'')+

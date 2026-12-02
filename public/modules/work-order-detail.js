@@ -1,3 +1,4 @@
+import {officeEmailLabel} from './invoice-office-readiness.js';
 import {workOrderLabel} from './work-order-label.js';
 import {entryCharge,isTripCharge} from './work-entry-charge.js';
 import {delegatedTimeButton} from './delegated-time.js';
@@ -92,7 +93,8 @@ function billingMenu(w){
   ready&&prepared&&draftAllowed?menuAction('record-prepared-quickbooks','Record QuickBooks Invoice'):
    ready&&!prepared&&can('invoice.record')?menuAction('invoice','Record QuickBooks Invoice'):'',
   ready&&draftAllowed?menuAction('project-invoice',prepared?'Open BCI Invoice':'Create Project Invoice'):'',
-  ready&&draftAllowed&&!prepared?.handoff?menuAction('invoice-office-handoff','Email to Office Admin'):'',
+  menuAction('invoice-office-handoff',officeEmailLabel(prepared?.handoff||
+   (data.projectInvoices||[]).find(invoice=>invoice.id===w.invoice?.groupId)?.officeHandoff)),
   billingRead(w)?menuAction(w.invoice?.groupId?'project-invoice-print':prepared&&draftAllowed?'prepared-invoice-print':'legacy-print','Print detailed invoice / PDF'):'',
   w.closeout&&!w.closeout.reviewedAt&&can('workorder.review')?menuAction('review','Mark Closeout Reviewed'):'',
   w.invoice&&!w.billingHidden&&w.invoice.status!=='paid'&&can('invoice.pay')?menuAction('payment','Record Payment'):''

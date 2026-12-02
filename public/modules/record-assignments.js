@@ -2,7 +2,7 @@ import {data,esc,me,modal,projectLabel,send} from '../app.js';
 const label=(x,area)=>area==='projects'?projectLabel(x):[x.number,x.name||x.title||x.business||x.location||x.customer].filter(Boolean).join(' · ')||x.id;
 function chooseRecords(){
  const collections={
-  customers:data.customers,projects:data.projects,workorders:data.workorders,tickets:data.ticketOverview?.tickets,
+  customers:data.customers,projects:data.projects,workorders:data.workorders,
   estimates:data.estimates,invoices:data.projectInvoices,inventory:data.inventory
  };
  const users=(data.users||[]).filter(u=>u.active!==false).map(u=>u.email).sort();

@@ -8,7 +8,6 @@ export const cards=Object.freeze([
  {id:'open-work',title:'Open work orders',needs:['workorders.view'],w:7,h:3},
  {id:'timer',title:'Active timer',needs:['workorders.view','clock.in'],w:5,h:2},
  {id:'overview',title:'Business overview',needs:[],w:12,h:3},
- {id:'prospects',title:'Chasing Work',needs:['tickets.view'],w:6,h:3},
  {id:'final-billing',title:'Projects awaiting final billing',needs:['projects.view','finance.view','workorders.view','invoices.view'],w:6,h:3},
  {id:'warehouse',title:'Warehouse shortages',needs:['inventory.view'],w:6,h:3},
  {id:'signoff',title:'Waiting on signoff',needs:['workorders.view'],w:6,h:3},
