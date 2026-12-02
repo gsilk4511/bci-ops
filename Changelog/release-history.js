@@ -3,6 +3,8 @@
 const section = (title, ...items) => ({title, items});
 const release = (version, title, summary, ...sections) => ({version, title, summary, sections});
 const releaseDates={
+ '0.10.30':'2026-12-02',
+ '0.10.29':'2026-12-02',
  '0.10.28':'2026-12-02',
  '0.10.27':'2026-12-02',
  '0.10.26':'2026-12-02',
@@ -88,6 +90,8 @@ Object.assign(releaseDates, {
 });
 // Owner time modeled from the release timeline; no previously reported total used.
 const developmentMinutes={
+ "0.10.30": 0,
+ "0.10.29": 0,
  "0.10.28": 0,
  "0.10.27": 0,
  "0.10.26": 0,
@@ -187,6 +191,10 @@ const developmentMinutes={
  "Pilot": 185
 };
 export const releases = [
+ release('0.10.30','Work order editing and reopen','Restore editing and reopen eligible work orders from their Actions menu.',
+  section('Work Orders','Edit Work Order is available even before any journal entries exist when the user can edit order details.','Admins can undo a submitted or reviewed closeout from the work order. The prior submission stays in history; invoiced work and approved payroll stay protected.')),
+ release('0.10.29','Consistent invoice print layout','All four invoice options print metadata above a full-width description.',
+  section('Invoices','Date, labor type or item, quantity, rate and amount use consistent columns.','Summary, crew and itemized detail choices retain what they show. Billable amounts and deposit credits are unchanged.')),
  release('0.10.28','Recurring calendar appointments','Schedule repeat appointments and keep their notes and files together.',
   section('Calendar','Required event type defaults to Business Appointment.','Repeat in Eastern Time through an end date; crew conflicts are checked across the series.','Tap an appointment for the notes preview or open full details with private, permission-checked downloads.')),
  release('0.10.27','Compact journal entry layout','Read dates, technicians, quantities and charges at a glance.',

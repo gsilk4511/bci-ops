@@ -102,3 +102,27 @@ test('Undo Closeout cannot release invoice-linked or payroll-approved work',()=>
  assert.equal(order.status,'ready-for-review');
  assert.ok(order.closeout);
 });
+
+
+test('open work orders can edit details even before entries exist, but signed scope and invoice history stay locked',()=>{
+ const {state,order,run,logged}=fixture();
+ const id=order.id,originalScope=order.description;
+ const update=(changes={})=>run('workorder.update',{id,expectedUpdatedAt:order.updatedAt??null,title:'Corrected title',...changes},admin);
+ update();
+ assert.equal(order.title,'Corrected title');
+ assert.equal(order.description,originalScope);
+ assert.throws(()=>update({description:'Replace signed scope'}),/change order/);
+ assert.throws(()=>update({expectedUpdatedAt:null}),/record changed/);
+ logged();run('workorder.close');run('workorder.review',{},admin);
+ assert.throws(()=>update(),/Undo the work-order closeout/);
+ const closeout=structuredClone(order.closeout);
+ run('workorder.undoCloseout',{closeoutAt:closeout.at,reviewedAt:closeout.reviewedAt,reason:'Correct title and attached service record'},admin);
+ update({title:'Final title'});
+ assert.equal(order.title,'Final title');
+ assert.deepEqual(order.closeoutHistory.at(-1),closeout);
+ state.projectInvoices=[{orders:[{id}]}];
+ assert.throws(()=>update(),/invoice already contains/i);
+ delete state.projectInvoices;
+ order.status='paid';
+ assert.throws(()=>update(),/invoice already contains/i);
+});

@@ -204,13 +204,13 @@ export function ticketAction(state, action, data, actor) {
 }
 
 export function requestCorrections(state, order, reason, actor, undo=null) {
-  if(order.invoice||(state.projectInvoices||[]).some(invoice=>invoice.orders?.some(row=>row.id===order.id||row.workorderId===order.id)))
+  if(order.invoice||['invoiced','paid'].includes(order.status)||(state.projectInvoices||[]).some(invoice=>invoice.orders?.some(row=>row.id===order.id||row.workorderId===order.id)))
     throw Error('An invoice already contains this work order; use the invoice correction process');
   if (!order.closeout || (!undo&&order.closeout.reviewedAt)) throw Error('Work order must have a current eligible closeout');
   if((order.entries||[]).some(entry=>['labor','travel'].includes(entry.type)&&(state.payrollRuns||[]).some(run=>entry.date>=run.start&&entry.date<=run.end)))
     throw Error('This work order contains time in approved payroll; use the office correction process');
   if(undo&&(undo.closeoutAt!==order.closeout.at||(undo.reviewedAt||null)!==(order.closeout.reviewedAt||null)))
-    throw Error('The closeout changed. Refresh the ticket and review it again');
+    throw Error('The closeout changed. Refresh the work order and review it again');
   const note = text(reason, 'correction request', 2000);
   let ticket = (state.tickets || []).find(record => record.kind === 'review' && record.workorderId === order.id);
   if (!ticket) {

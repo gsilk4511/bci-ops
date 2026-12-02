@@ -157,6 +157,18 @@ test('each tab module links and renders with shared live state',async()=>{
  assert.doesNotMatch(journal,/data-journal-note-editor="layout-2"|data-open="entry-note"/);
  assert.match(journal,/data-entry-mode="wo_demo">Edit Work Order/);
  assert.doesNotMatch(journal,/data-entry-edit=/);
+ const menuOrder={...journalOrder,entries:[],closeout:null,invoice:null};
+ assert.match(entry.namespace.detail(menuOrder),/data-entry-mode="wo_demo">Edit Work Order/);
+ const submitted={...menuOrder,status:'ready-for-review',closeout:{at:'2026-11-17T10:00:00Z',reviewedAt:'2026-11-18T10:00:00Z'}};
+ assert.match(entry.namespace.detail(submitted),/id="workorderActionsPanel"[\s\S]*data-open="workorder-undo-closeout">Undo Closeout/);
+ assert.doesNotMatch(entry.namespace.detail({...submitted,entries:[{...journalEntry,payrollLocked:true}]}),/data-open="workorder-undo-closeout"/);
+ assert.doesNotMatch(entry.namespace.detail({...submitted,status:'invoiced',invoice:{status:'sent',amountPaid:0}}),/data-open="workorder-undo-closeout"|data-entry-mode=/);
+ const menuMe=state.me;
+ state.me={...menuMe,role:'office'};
+ context.injectTestData(state);
+ assert.doesNotMatch(entry.namespace.detail(submitted),/data-open="workorder-undo-closeout"/);
+ state.me=menuMe;context.injectTestData(state);
+
  assert.match(journal,/1\.2345 box/);
  assert.equal((journal.match(/class="work-order-tech-icon" role="img" aria-label="Technician icon: /g)||[]).length,2);
  assert.doesNotMatch(entry.namespace.detail({...journalOrder,entries:[{...journalEntry,technicianIcon:'<bad-id>'}]}),/work-order-tech-icon|<bad-id>/);
@@ -218,6 +230,31 @@ test('each tab module links and renders with shared live state',async()=>{
  assert.match(markup,/INVOICE DETAIL/);
  assert.match(markup,/\$228\.00/);
  assert.doesNotMatch(markup,/ORIGINAL FIELD JOURNAL|Change Approver|Submit completed work order/);
+ // Exercise the same renderer used by the prepare/preview, recorded invoice and legacy print paths.
+ const mixed={...invoice,depositCredit:25,orders:[{...invoice.orders[0],crew:[{date:'2026-11-18',catalogId:'field',crewSize:2,crewHours:3}],entries:[
+  {id:'part',type:'material',date:'2026-11-18',name:'Patch panel',quantity:1,unit:'ea',rate:75,description:'Installed in cabinet'},
+  {id:'work',type:'labor',date:'2026-11-17',catalogId:'field',name:'Lead technician labor',quantity:6,unit:'hr',rate:125,startTime:'09:00',endTime:'12:00',description:'Restored service.\n\nCustomer <approved>.'},
+  {id:'trip',type:'travel',date:'2026-11-17',name:'Travel / mobilization',quantity:2,unit:'hr',rate:120,travelBilling:'trip',description:'Trip to site'},
+  {id:'cost-only',type:'labor',date:'2026-11-17',name:'Private test cost',quantity:9,unit:'hr',rate:42,internalCostOnly:true}
+ ]}]};
+ for(const [layout,tableCount] of [['totals',1],['crew',2],['crew-materials',3],['itemized',1]]){
+  const content=entry.namespace.invoiceDocument({...mixed,layout});
+  assert.equal((content.match(/class="invoice-print-lines"/g)||[]).length,tableCount,layout);
+  assert.equal((content.match(/scope="col">Date<\/th><th scope="col">Labor type \/ item<\/th><th scope="col">Quantity<\/th><th scope="col">Rate<\/th><th scope="col">Amount<\/th>/g)||[]).length,tableCount,layout);
+  const rows=[...content.matchAll(/<tbody class="invoice-print-entry">([\s\S]*?)<\/tbody>/g)].map(x=>x[1]);
+  assert.ok(rows.every(row=>/<tr class="invoice-print-meta">[\s\S]*?<\/tr>\s*<tr class="invoice-print-description"><td colspan="5">/.test(row)),layout);
+  assert.match(content,/<strong>\$920\.00<\/strong>/);
+  assert.match(content,/Deposit applied: \$25\.00/);
+  assert.doesNotMatch(content,/Private test cost/);
+  assert.equal(content.includes('2-person crew'),layout.startsWith('crew'));
+  assert.equal(content.includes('Installed in cabinet'),['crew-materials','itemized'].includes(layout));
+  assert.equal(content.includes('Restored service.\n\nCustomer &lt;approved&gt;.'),layout==='itemized');
+  if(layout==='itemized'){
+   assert.match(rows[0],/11\/17\/26[\s\S]*Lead technician labor/);
+   assert.match(rows[1],/1 trip[\s\S]*\$120\.00 \/ trip[\s\S]*\$120\.00/);
+   assert.match(rows[2],/11\/18\/26[\s\S]*Patch panel/);
+  }
+ }
  entry.namespace.printDocument(markup);
  assert.equal(previewChildren.length,2);
  assert.equal(previewChildren[1].innerHTML,markup);

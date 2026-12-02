@@ -24,7 +24,7 @@ import {guardEstimateNavigation} from './modules/estimate-workspace.js';
 import {trainingPage, renderTrainingGuide} from './modules/training.js';
 import {notificationsPage} from './modules/notifications.js';
 import { ticketsPage, selectTicketLink } from './modules/tickets.js';
-import { recordTools, recordManager, managingRecords, wireRecords, trashPage, wireTrash } from './modules/records.js';
+import { editRecord, recordTools, recordManager, managingRecords, wireRecords, trashPage, wireTrash } from './modules/records.js';
 import { dashboard } from './modules/overview.js';
 import { customers } from './modules/customers.js';
 import { projectsHub } from './modules/projects.js';
@@ -41,7 +41,7 @@ import {openMaterialDefaultPrice} from './modules/material-default-price.js';
 import { teamPage } from './modules/team.js';
 import { accessDescriptors, effectiveModuleAccess, profileEditorValues, modeLabels, scopeLabels, scopedAreas, areaLabel } from './modules/access-matrix.js';
 import { testingPage } from './modules/database-testing.js';
-import { detail } from './modules/work-order-detail.js';
+import { detail, canUndoWorkorderCloseout } from './modules/work-order-detail.js';
 import {wireFieldJournal} from './modules/field-journal.js';
 import {wireJournalNoteEditor} from './modules/journal-note-editor.js';
 import {wireWorkorderActions} from './modules/work-order-actions.js';
@@ -101,7 +101,7 @@ const can=key=>me?.permissions?.includes(key);
 const viewPermissions={fleet:'vehicles.view',staff:'staff.view',estimates:'estimates.view',training:'training.view',notifications:'notification.view',tickets:'tickets.view',dashboard:'dashboard.view',customers:'customers.view',projects:'projects.view',workorders:'workorders.view',inventory:'inventory.view',money:'money.view',reports:'reports.view',payroll:'payroll.view',services:'pricing.view',catalog:'pricing.view',team:'team.view',testing:'database.view'};
 const visibleView=id=>id==='invoices'?!practiceMode&&can('invoices.view')&&can('finance.view')&&can('workorders.view'):practiceMode&&!['training','customers','projects','workorders'].includes(id)?false:id==='calendar'?['projects.view','workorders.view','staff.view','vehicles.view','dashboard.view'].some(can):id==='spend-clock'?me?.role==='admin'&&!isTestDocument:id==='trash'?me?.role==='admin':['team','changelog'].includes(id)?me?.role==='admin':can(viewPermissions[id]);
 
-const formPermissions={customer:'customer.create',contact:'contact.create',project:'project.create','new-project':'project.create','project-contact':'project.contact','clock-setup':'clock.in',
+const formPermissions={'edit-workorder-details':'workorder.update','workorder-undo-closeout':'workorder.return',customer:'customer.create',contact:'contact.create',project:'project.create','new-project':'project.create','project-contact':'project.contact','clock-setup':'clock.in',
  workorder:'workorder.create',approve:'workorder.approve',change:'change.create','log-time':'entry.add','log-materials':'entry.add','client-markup':'pricing.client','project-rate':'pricing.project','project-invoice':'invoice.group',
  'workorder-print':'workorders.view','project-invoice-print':'invoices.view','legacy-print':'invoices.view',
  close:'workorder.close',review:'workorder.review','warehouse-receive':'inventory.receive',
@@ -1209,6 +1209,16 @@ function openForm(kind,entryId){if(formPermissions[kind]&&!can(formPermissions[k
  case 'profile':return profileForm();
  case 'catalog-import':return openCatalogImport();
  case 'import':return openCustomerImport();
+ case 'edit-workorder-details':return editRecord('workorder',w);
+ case 'workorder-undo-closeout': {
+  if(!canUndoWorkorderCloseout(w))return;
+  const closeoutAt=w.closeout.at,reviewedAt=w.closeout.reviewedAt||null;
+  modal('Undo Closeout',f('reason','Reason for reopening',{textarea:true,required:true}),
+   values=>send('workorder.undoCloseout',{workorderId:w.id,closeoutAt,reviewedAt,reason:values.reason}),
+   '<p>Return this work order to Released so it can be corrected and submitted again. Existing entries, approvals, receipts, and the prior closeout stay in history.</p>');
+  const submit=$('#actionForm button[type=submit]');if(submit)submit.textContent='Reopen Work Order';
+  return;
+ }
  case 'review':return modal('Review closeout',`<div class="notice">Confirm all original field entries were reviewed before allowing invoicing.</div>`,x=>send('workorder.review',{workorderId:w.id}));
  case 'reserve':return modal('Estimated reserve percentage',f('rate','Reserve %',{type:'number',step:'0.1',min:0,value:data.meta.reserveRate}),x=>send('settings.reserve',x));
  }}

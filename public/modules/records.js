@@ -39,7 +39,7 @@ function showRows(){
  '<div class="actions">'+(deleteAllowed?'<button type="button" class="danger" id="deleteRecords">Delete selected</button>':'')+'</div>'+
  '<div class="tablewrap"><table><thead><tr><th>'+(deleteAllowed?'<input id="selectRecords" aria-label="Select all visible records" type="checkbox">':'')+'</th><th>Record</th><th>Actions</th></tr></thead><tbody>'+
  rows.map(row=>'<tr><td>'+(deleteAllowed?'<input class="record-select" type="checkbox" value="'+esc(row.id)+'" aria-label="Select '+esc(label(row))+'">':'')+'</td><td>'+esc([row.number,label(row),row.clientName].filter(Boolean).join(' · '))+'</td><td>'+
- (editGrant(kind)?'<button class="secondary small" data-record-edit="'+esc(row.id)+'">Edit</button>':'')+'</td></tr>').join('')+'</tbody></table></div>';
+ ((kind==='workorder'?canEditWorkorderDetails(row):editGrant(kind))?'<button class="secondary small" data-record-edit="'+esc(row.id)+'">Edit</button>':'')+'</td></tr>').join('')+'</tbody></table></div>';
  document.querySelector('#selectRecords')?.addEventListener('change',event=>{
   document.querySelectorAll('.record-select').forEach(input=>{input.checked=event.target.checked;});
  });
@@ -51,18 +51,23 @@ function showRows(){
   confirmDelete(kind,rows.filter(row=>ids.includes(row.id)));
  });
 }
+export const canEditWorkorderDetails=row=>Boolean(row)&&editGrant('workorder')&&can('workorders.view')&&
+ !row.closeout&&!row.invoice&&!row.billingHidden&&!['invoiced','paid'].includes(row.status);
+const workorderScopeLocked=row=>Boolean(row.approval||row.approvedAt||row.entries?.length);
 export function editRecord(kind,row){
- if(!row||!editGrant(kind))return;
+ if(!row||!editGrant(kind)||kind==='workorder'&&!canEditWorkorderDetails(row))return;
  if(kind==='catalog'){openCatalogEditor(row);return;}
  let fields='';
  if(kind==='customer')fields=f('name','Name',{required:true,value:row.name})+f('business','Business',{value:row.business})+
   f('email','Email',{type:'email',required:true,value:row.email})+f('financeEmail','Finance email',{type:'email',value:row.financeEmail})+
   f('phone','Phone',{required:true,value:row.phone})+f('address','Billing address',{required:true,textarea:true,value:row.address});
  if(kind==='project')fields=f('name','Project name',{required:true,value:row.name})+f('abbreviation','Project abbreviation',{value:row.abbreviation,hint:projectAbbreviationHint})+f('site','Jobsite',{required:true,value:row.site})+f('po','Client PO',{value:row.po});
- if(kind==='workorder')fields=f('title','Work order title',{required:true,value:row.title})+f('description','Scope',{required:true,textarea:true,value:row.description});
+ if(kind==='workorder')fields=f('title','Work order title',{required:true,value:row.title,max:250})+
+  (workorderScopeLocked(row)?'<div class="field"><b>Original scope</b><div class="ticket-text">'+esc(row.description)+'</div></div>':
+   f('description','Scope',{required:true,textarea:true,value:row.description,max:1500}));
  if(kind==='contact')fields=f('name','Name',{required:true,value:row.name})+f('phone','Phone',{required:true,value:row.phone})+f('email','Email',{type:'email',value:row.email});
  if(!fields){show('Use Receive Parts or Warehouse → Edit, then select the part to adjust its count.',true);return;}
- modal('Edit '+kind,fields,values=>{
+ modal(kind==='workorder'?'Edit Work Order Details':'Edit '+kind,fields,values=>{
   if(kind==='project'&&!row.abbreviation&&!values.abbreviation?.trim())delete values.abbreviation;
   return send(kind+'.update',{...values,id:row.id,customerId:row.customerId,expectedUpdatedAt:row.updatedAt??null});
  },

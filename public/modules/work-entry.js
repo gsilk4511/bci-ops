@@ -1,3 +1,4 @@
+import {canEditWorkorderDetails} from './records.js';
 import {ownsJournalNote} from './journal-note-owner.js';
 import {travelEntryFields,bindTravelEntryFields,travelEntryPayload} from './travel-entry-fields.js';
 import {data,me,can,esc,f,modal,send,render,show,practiceMode,wo} from '../app.js';
@@ -26,7 +27,7 @@ export async function receiptPayload(file, uploadId){
 }
 const entryOwner=(entry)=>Boolean(me?.email)&&Boolean(entry.employeeEmail||String(entry.tech||'').includes('@'))&&
  String(entry.employeeEmail||entry.tech).toLowerCase()===me.email.toLowerCase();
-const entryAvailable=(order,entry)=>!practiceMode&&can('workorders.view')&&!order.invoice&&Boolean(order.approvedAt)&&
+const entryAvailable=(order,entry)=>!practiceMode&&can('workorders.view')&&!order.invoice&&!order.billingHidden&&!['invoiced','paid'].includes(order.status)&&Boolean(order.approvedAt)&&
  (me?.role==='admin'||can('entry.manage')||entryOwner(entry))&&!entry.payrollLocked&&!entry.hoursImport;
 export const canEditJournalNote=(order,entry)=>!practiceMode&&can('workorders.view')&&can('entry.update')&&Boolean(order.approvedAt)&&
  ownsJournalNote(entry,me?.email);
@@ -35,8 +36,16 @@ export const canRemoveEntry=(order,entry)=>entryAvailable(order,entry)&&can('ent
 let editingOrder=null;
 export const entryEditing=order=>editingOrder===order.id;
 const anyEntryAction=order=>order.entries.some(entry=>canEditEntry(order,entry)||canRemoveEntry(order,entry));
+const canEnterEdit=order=>canEditWorkorderDetails(order)||anyEntryAction(order);
+export function workorderEditingBar(order){
+ if(!entryEditing(order)||!canEnterEdit(order))return '';
+ return '<div class="notice no-print" data-workorder-editing tabindex="-1"><b>Editing work order</b><p>'+
+  (anyEntryAction(order)?'Use Edit beside a journal entry to correct its service, time, quantity or notes.':'No journal entries are available to edit.')+
+  '</p><div class="actions">'+(canEditWorkorderDetails(order)?'<button type="button" class="secondary small" data-open="edit-workorder-details">Edit Work Order Details</button>':'')+
+  '<button type="button" class="secondary small" data-entry-mode="'+esc(order.id)+'">Done editing</button></div></div>';
+}
 export function editOrderButton(order){
- if(!anyEntryAction(order))return '';
+ if(!canEnterEdit(order))return '';
  return '<button class="secondary small" data-entry-mode="'+esc(order.id)+'">'+(entryEditing(order)?'Done editing':'Edit Work Order')+'</button>';
 }
 export function workEntryControls(order,entry,active=entryEditing(order)){
@@ -118,8 +127,12 @@ document.addEventListener('click',event=>{
  const order=wo(button.dataset.entryMode||button.dataset.workorderId||button.dataset.receiptAdd);
  if(!order)return;
  if(button.dataset.entryMode){
-  if(!anyEntryAction(order))return;
-  editingOrder=entryEditing(order)?null:order.id;render();return;
+  if(!canEnterEdit(order))return;
+  editingOrder=entryEditing(order)?null:order.id;
+  render();
+  const target=document.querySelector(editingOrder?'[data-workorder-editing]':'[data-workorder-actions]');
+  target?.scrollIntoView?.({block:'nearest'});target?.focus?.({preventScroll:true});
+  return;
  }
  if(button.dataset.receiptAdd&&can('workorders.view')&&can('receipt.add')&&order.approvedAt)return addReceipt(order);
  if(button.dataset.receiptView&&can('workorders.view')&&can('receipt.read'))return viewReceipt(order,button.dataset.receiptView);

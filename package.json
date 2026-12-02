@@ -1,6 +1,6 @@
 {
   "name": "bci-operations-pilot",
-  "version": "0.10.28",
+  "version": "0.10.30",
   "private": true,
   "description": "BCI Operations authenticated staging application",
   "type": "module",

@@ -212,9 +212,12 @@ export function handleRecordAction(state,action,data,actor){
   patch.site=requiredText(data.site,'Jobsite');
   patch.po=String(data.po||'').trim().slice(0,80);
  }else if(kind==='workorder'){
+  if(record.invoice||['invoiced','paid'].includes(record.status)||(state.projectInvoices||[]).some(invoice=>invoice.orders?.some(row=>row.id===record.id||row.workorderId===record.id)))
+   throw Error('An invoice already contains this work order; use the invoice correction process.');
+  if(record.closeout)throw Error('Undo the work-order closeout before editing its details.');
   patch.title=requiredText(data.title,'Work order title');
-  if(data.description!==record.description){
-   if(record.approval||record.approvedAt||record.entries.length||record.closeout||record.invoice)throw Error('Approved scope must be changed through a change order.');
+  if(Object.hasOwn(data,'description')&&data.description!==record.description){
+   if(record.approval||record.approvedAt||record.entries.length)throw Error('Approved scope must be changed through a change order.');
    patch.description=requiredText(data.description,'Scope',1500);
   }
  }else throw Error('Use the module-specific editing form for this record');

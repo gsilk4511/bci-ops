@@ -1,3 +1,11 @@
+# 0.10.30 — Work order editing and reopen
+
+- Actions → Edit Work Order no longer depends on existing editable journal entries when order details can be edited. Admins can use Actions → Undo Closeout directly on eligible work orders.
+
+# 0.10.29 — Consistent invoice print layout
+
+- All invoice options use a metadata line followed by a full-width description, patterned after the printed work order. Amount calculations and summary/detail choices are unchanged.
+
 # 0.10.28 — Recurring calendar appointments
 
 - Added required event types, repeat schedules, optional notes and protected file attachments. Tap once to preview standalone appointments, and again for full details. Linked records still open directly.
