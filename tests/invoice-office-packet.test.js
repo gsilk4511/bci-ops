@@ -53,7 +53,7 @@ test('scoped users cannot see or use another office packet or stale work order t
  applyAction(state,'invoice.discard',{id:draft.id,confirmation:'DISCARD'},actor);
  assert.equal(state.projectInvoiceDrafts.length,0);
 });
-test('HTTP handoff emails one invoice and both work-order PDFs, then links without a second email', {timeout:20000},async()=>{
+for(const provider of ['smtp','microsoft365'])test(provider+': HTTP handoff emails one invoice and both work-order PDFs, then links without a second email', {timeout:20000},async()=>{
  const {state,first,second,options}=setup();
  const dir=await mkdtemp(join(tmpdir(),'bci-invoice-packet-')),file=join(dir,'state.json'),capture=join(dir,'packet.jsonl');
  await writeFile(file,JSON.stringify(state));
@@ -64,12 +64,25 @@ test('HTTP handoff emails one invoice and both work-order PDFs, then links witho
    files:message.attachments.map(file=>[file.filename,file.contentType,file.content.subarray(0,5).toString()])})+'\\n');
   return {accepted:[message.to.address]};
  }});
+ let attempts=0;
+ globalThis.fetch=async(url,options)=>{
+  if(String(url).startsWith('https://login.microsoftonline.com/'))return Response.json({access_token:'test-only',expires_in:3600});
+  if(!String(url).startsWith('https://graph.microsoft.com/'))throw Error('Unexpected external fetch');
+  if(++attempts===1)return new Response(null,{status:429,headers:{'Retry-After':'1'}});
+  const message=JSON.parse(options.body).message;
+  await appendFile(process.env.MAIL_CAPTURE,JSON.stringify({to:message.toRecipients[0].emailAddress.address,
+   subject:message.subject,text:message.body.content,files:message.attachments.map(file=>
+    [file.name,file.contentType,Buffer.from(file.contentBytes,'base64').subarray(0,5).toString()])})+'\\n');
+  return new Response(null,{status:202});
+ };
  await import('./Server/server.js');`;
  const p=spawn(process.execPath,['--input-type=module','-e',mock],{cwd:root,env:{PATH:process.env.PATH,APP_AUTH_MODE:'local',
   HOST:'127.0.0.1',PORT:'0',DB_PROVIDER:'json',DATA_FILE:file,MAIL_CAPTURE:capture,
   BCI_WORK_ORDER_EMAIL_ENABLED:'YES',BCI_WORK_ORDER_SMTP_HOST:'smtp.example.invalid',BCI_WORK_ORDER_SMTP_PORT:'587',
   BCI_WORK_ORDER_SMTP_USER:'test',BCI_WORK_ORDER_SMTP_PASSWORD:'test-only',BCI_WORK_ORDER_EMAIL_FROM:'work@example.invalid',
-  BCI_OFFICE_INVOICE_EMAIL:'office@example.invalid'}});
+  BCI_OFFICE_INVOICE_EMAIL:'office@example.invalid',BCI_WORK_ORDER_EMAIL_PROVIDER:provider,
+  BCI_WORK_ORDER_GRAPH_TENANT_ID:'11111111-1111-1111-1111-111111111111',BCI_WORK_ORDER_GRAPH_CLIENT_ID:'22222222-2222-2222-2222-222222222222',
+  BCI_WORK_ORDER_GRAPH_CLIENT_SECRET:'test-only'}});
  let log='';p.stdout.on('data',b=>log+=b);p.stderr.on('data',b=>log+=b);
  try{
   for(let i=0;i<120&&!/127\.0\.0\.1:\d+/.test(log)&&p.exitCode===null;i++)await sleep(30);
@@ -81,14 +94,24 @@ test('HTTP handoff emails one invoice and both work-order PDFs, then links witho
   r=await fetch(base+'/api/invoice-packet?id='+id+'&file='+second.id);
   assert.equal(r.status,200);assert.equal(Buffer.from(await r.arrayBuffer()).subarray(0,5).toString(),'%PDF-');
   assert.equal((await fetch(base+'/api/invoice-packet?id='+id+'&file=wrong')).status,404);
-  const payload={id,confirmation:'SEND',to:'override@example.invalid'};
+  const edited=provider==='microsoft365'?{subject:'Reviewed invoice '+reference,message:'Please process this reviewed packet.'}:{};
+  const payload={id,confirmation:'SEND',to:'override@example.invalid',...edited};
   assert.equal((await post('/api/invoice-office-email',payload,'https://other.example.invalid')).status,403);
   assert.equal((await post('/api/invoice-office-email',{id,confirmation:'no'})).status,400);
+  if(provider==='microsoft365'){
+   assert.equal((await post('/api/invoice-office-email',{...payload,subject:'Invalid\nsubject'})).status,400);
+   const rejected=await post('/api/invoice-office-email',payload);
+   assert.equal(rejected.status,429,await rejected.clone().text());
+   assert.equal(JSON.parse(await readFile(file,'utf8')).projectInvoiceDrafts[0].handoff,undefined);
+  }
   r=await post('/api/invoice-office-email',payload);assert.equal(r.status,200,await r.clone().text());
   assert.equal((await post('/api/invoice-office-email',payload)).status,409);
   const [record]=JSON.parse('['+(await readFile(capture,'utf8')).trim().split('\n').join(',')+']');
   assert.equal(record.to,'office@example.invalid');assert.ok(record.subject.includes(reference));
-  assert.match(record.text,/email section[\s\S]*QuickBooks invoice number/);
+  if(provider==='microsoft365'){
+   assert.equal(record.subject,edited.subject);
+   assert.equal(record.text,edited.message);
+  }else assert.match(record.text,/email section[\s\S]*QuickBooks invoice number/);
   assert.equal(record.files.length,3);
   assert.ok(record.files.every(row=>row[1]==='application/pdf'&&row[2]==='%PDF-'));
   let stored=JSON.parse(await readFile(file,'utf8'));

@@ -631,7 +631,7 @@ export function openPreparedInvoice(id,{focusNumber=false}={}){
  const renderLink=(file,label)=>invoicePacketLink(id,file,label);
  const handoff=draft.handoff;
  const sendButton=!handoff?'<button type="button" class="primary" id="sendOfficePacket">Email to Office Admin</button>':'';
- const message=handoff?.status==='accepted'?'Sent to '+handoff.to+' (accepted by the mail server).':
+ const message=handoff?.status==='accepted'?'Mail service accepted this packet for '+handoff.to+'. Delivery is not confirmed.':
   handoff?'Office email is pending or unconfirmed. Check with the office before resending.':
   office.enabled?'Ready for the office.':'Office email isn’t configured. Download the PDFs to hand them off manually.';
  const discard='<button type="button" class="secondary" id="discardPreparedInvoice">Discard BCI Invoice</button>';
@@ -661,17 +661,19 @@ function openInvoiceOfficeHandoff(id){
   if(!office.enabled)return show('Configure the office recipient and outgoing mailbox before sending. The PDFs can still be downloaded.',true);
   const {subject,message}=invoiceHandoffText(draft);
   modal('Email to Office Admin',
-   '<p><b>To:</b> '+esc(office.to)+'</p><p><b>Subject:</b> '+esc(subject)+'</p>'+
-   '<div class="ticket-text">'+esc(message)+'</div><p><b>Attachments:</b></p><ul><li>'+invoicePacketLink(id,'invoice','BCI invoice PDF')+'</li>'+
+   '<p><b>From:</b> '+esc(office.from)+'</p><p><b>To:</b> '+esc(office.to)+'</p>'+
+   '<label>Subject <input name="subject" type="text" maxlength="180" required value="'+esc(subject.slice(0,180))+'"></label>'+
+   '<label>Message <textarea name="message" rows="8" maxlength="5000" required>'+esc(message.slice(0,5000))+'</textarea></label>'+
+   '<p><b>Attachments:</b></p><ul><li>'+invoicePacketLink(id,'invoice','BCI invoice PDF')+'</li>'+
    draft.snapshot.orders.map(order=>'<li>'+invoicePacketLink(id,order.id,order.title+' · PDF')+'</li>').join('')+'</ul>'+
    '<label><input type="checkbox" name="confirmed" required> I reviewed the recipient and packet.</label>',
    async values=>{
     if(!values.confirmed)throw Error('Confirm the invoice packet before sending.');
-    const response=await fetch('/api/invoice-office-email',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id,confirmation:'SEND'})});
+    const response=await fetch('/api/invoice-office-email',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id,confirmation:'SEND',subject:values.subject,message:values.message,mailRevision:office.revision})});
     const body=await response.json();
     if(!response.ok||!body.accepted)throw Error(body.error||'The email server did not confirm acceptance.');
     await reload().catch(()=>{});
-    show('Invoice packet sent to '+body.to+' (accepted by the mail server).');
+    show('Mail service accepted the invoice packet for '+body.to+'. Delivery is not confirmed.');
     setTimeout(()=>openPreparedInvoice(id),0);
    });
   $('#actionForm button[type=submit]').textContent='Send Invoice Packet';

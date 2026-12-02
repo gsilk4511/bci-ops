@@ -33,7 +33,7 @@ test('work-order email validates exact one-address and anti-header-injection rul
  assert.throws(()=>workOrderMailFields({...body,subject:'Work\nBcc'}),/one line/);
  assert.throws(()=>workOrderMailFields({...body,confirmation:''}),/confirm/);
 });
-test('preview and send routes use exactly the reviewed PDF; stale records, wrong origins and repeat sends are blocked', {timeout:20000},async()=>{
+for(const provider of ['smtp','microsoft365'])test(provider+': preview and send routes use exactly the reviewed PDF; stale records, wrong origins and repeat sends are blocked', {timeout:20000},async()=>{
  const dir=await mkdtemp(join(tmpdir(),'bci-wo-email-')), file=join(dir,'state.json'),capture=join(dir,'mail.jsonl');
  const state=seed(),w=state.workorders[0];
  const actor={role:'admin',email:'local-admin@example.invalid'};
@@ -49,11 +49,25 @@ test('preview and send routes use exactly the reviewed PDF; stale records, wrong
    subject:message.subject,pdf:message.attachments[0].content.toString('base64'),contentType:message.attachments[0].contentType})+'\\n');
   return {accepted:[message.to.address]};
  }});
+ const request=globalThis.fetch;
+ globalThis.fetch=async(url,options)=>{
+  if(String(url).startsWith('https://login.microsoftonline.com/'))return Response.json({access_token:'test-only',expires_in:3600});
+  if(String(url).startsWith('https://graph.microsoft.com/')){
+   const message=JSON.parse(options.body).message;
+   await appendFile(process.env.MAIL_CAPTURE,JSON.stringify({graph:true,from:decodeURIComponent(new URL(url).pathname.split('/')[3]),
+    to:message.toRecipients[0].emailAddress.address,subject:message.subject,pdf:message.attachments[0].contentBytes,
+    contentType:message.attachments[0].contentType})+'\\n');
+   return new Response(null,{status:202});
+  }
+  return request(url,options);
+ };
  await import('./Server/server.js');`;
  const child=spawn(process.execPath,['--input-type=module','-e',mock],{cwd:root,env:{PATH:process.env.PATH,
   APP_AUTH_MODE:'local',HOST:'127.0.0.1',PORT:'0',DB_PROVIDER:'json',DATA_FILE:file,MAIL_CAPTURE:capture,
   BCI_WORK_ORDER_EMAIL_ENABLED:'YES',BCI_WORK_ORDER_SMTP_HOST:'smtp.example.invalid',BCI_WORK_ORDER_SMTP_PORT:'587',
-  BCI_WORK_ORDER_SMTP_USER:'test',BCI_WORK_ORDER_SMTP_PASSWORD:'test-only',BCI_WORK_ORDER_EMAIL_FROM:'work@example.invalid'}});
+  BCI_WORK_ORDER_SMTP_USER:'test',BCI_WORK_ORDER_SMTP_PASSWORD:'test-only',BCI_WORK_ORDER_EMAIL_FROM:'work@example.invalid',
+  BCI_WORK_ORDER_EMAIL_PROVIDER:provider,BCI_WORK_ORDER_GRAPH_TENANT_ID:'11111111-1111-1111-1111-111111111111',
+  BCI_WORK_ORDER_GRAPH_CLIENT_ID:'22222222-2222-2222-2222-222222222222',BCI_WORK_ORDER_GRAPH_CLIENT_SECRET:'test-only'}});
  let output='';child.stdout.on('data',chunk=>{output+=chunk;});child.stderr.on('data',chunk=>{output+=chunk;});
  try{
   for(let i=0;i<120&&!/127\.0\.0\.1:\d+/.test(output)&&child.exitCode===null;i++)await sleep(30);
@@ -77,7 +91,7 @@ test('preview and send routes use exactly the reviewed PDF; stale records, wrong
   assert.equal((await post('/api/work-order-email',body)).status,409);
   const captured=(await readFile(capture,'utf8')).trim().split('\n').map(JSON.parse);
   assert.equal(captured.length,1);
-  assert.deepEqual(captured[0],{tls:true,from:'work@example.invalid',to:body.to,subject:body.subject,pdf:reviewed.toString('base64'),contentType:'application/pdf'});
+  assert.deepEqual(captured[0],{...(provider==='smtp'?{tls:true}:{graph:true}),from:'work@example.invalid',to:body.to,subject:body.subject,pdf:reviewed.toString('base64'),contentType:'application/pdf'});
   const stored=JSON.parse(await readFile(file,'utf8'));
   assert.ok(stored.events.some(ev=>ev.action==='workorder.emailPdf'&&ev.reference===w.id));
  }finally{child.kill();await rm(dir,{recursive:true,force:true});}

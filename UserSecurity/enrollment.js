@@ -1,3 +1,4 @@
+import {deploymentSecret} from './deployment-secret.js';
 import {accountOffboarded,accountRevision,isCurrentAccountRecord} from './lifecycle.js';
 import {createHash} from 'node:crypto';
 import {mfaKey,createTotpEnrollment,encryptTotp,decryptTotp,verifyTotp,issueSecurityToken,digestSecurityToken,createRecoveryCodes,digestRecoveryCode,mfaSessionCookie,readMfaCookie,totpQrDataUrl} from './mfa.js';
@@ -22,7 +23,7 @@ export function securityConfig(env){
  try{const candidate=new URL(env.PUBLIC_ORIGIN);validOrigin=candidate.protocol==='https:'&&candidate.origin===env.PUBLIC_ORIGIN;}catch{}
  if((env.APP_AUTH_MODE||'cloudflare')!=='cloudflare'||!validOrigin)
   throw Error('User Security requires verified Cloudflare identity and exact HTTPS PUBLIC_ORIGIN');
- const key=mfaKey(env.BCI_MFA_ENCRYPTION_KEY);
+ const key=mfaKey(deploymentSecret(env,'BCI_MFA_ENCRYPTION_KEY'));
  const owners=[...new Set(String(env.BCI_ADMIN_EMAILS||'').split(',').map(x=>x.trim().toLowerCase()).filter(x=>emailPattern.test(x)))];
  if(mode==='required'&&owners.length<2)throw Error('Required User Security needs two independent protected administrators');
  return {mode,key,owners,agentEnabled};

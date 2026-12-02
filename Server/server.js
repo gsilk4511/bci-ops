@@ -41,7 +41,9 @@ import { runCustomerImport } from '../Models/customer-import.js';
 import { permissionGroups, modulePermissions, permissionMatrix, permissionDependencies, effectiveAccess, effectivePermissions, authorizePermission } from '../Models/permissions.js';
 import {createHash,randomUUID} from 'node:crypto';
 import {renderWorkOrderPdf,workOrderPdfData,workOrderPdfRevision} from './work-order-pdf.js';
-import {workOrderMailTransport,workOrderMailFields,mailAddress} from './work-order-mail.js';
+import {documentEmailSettings} from './document-email-settings.js';
+import {MailNotSubmitted} from './m365-document-mail.js';
+import {workOrderMailFields} from './work-order-mail.js';
 import http from 'node:http';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -102,8 +104,7 @@ if(dbProvider==='mariadb') {
 const security=securityConfig(process.env);
 const signIn=signInConfig(process.env,security);
 const emailChannel=signIn.emailEnabled?await createEmailChannel(process.env):null;
-const workOrderMail=workOrderMailTransport();
-const invoiceOffice=mailAddress(process.env.BCI_OFFICE_INVOICE_EMAIL);
+const documentEmail=documentEmailSettings(process.env,security);
 const workOrderLogo=await fs.readFile(path.join(publicRoot,'logo.png')).catch(()=>null);
 const pdfPreviews=new Map(), workOrderSendTimes=new Map();
 const pdfLifetime=10*60*1000;
@@ -341,17 +342,19 @@ const server=http.createServer(async(req,res)=>{
       }
       return response(res,200,{redirect:user.issuer?'/cdn-cgi/access/logout':'/signed-out'});
     }
+    let documentMail=documentEmail.view();
     if(securityStore){
       const securityAsset=['/security','/security.js','/security.css','/signin.js','/modules/agent-api.js','/tactile-buttons.css','/modules/tactile-buttons.js'].includes(url.pathname);
       const appLogin=isAppSignIn(signIn,user);
       const emailAllowed=appLogin&&canUseEmail(signIn,role,effectivePermissions(current,user,role));
-      let auth={};
+      let auth={},securityState;
       if(!securityAsset||url.pathname==='/security'){
-        const securityState=await securityStore.read();
+        securityState=await securityStore.read();
+        if(documentEmail.managed)documentMail=documentEmail.view(securityState);
         auth=appLogin?appAuthView(securityState,security,signIn,user,req.headers.cookie,emailAllowed):securityView(securityState,security,user,req.headers.cookie);
       }
       if(url.pathname==='/api/security/session'){
-        if(req.method==='GET')return response(res,200,{mode:security.mode,admin:role==='admin',agent:security.agentEnabled&&role==='admin',...auth,appLogin,rolloutReady:appGateReady});
+        if(req.method==='GET')return response(res,200,{mode:security.mode,admin:role==='admin',agent:security.agentEnabled&&role==='admin',...auth,appLogin,rolloutReady:appGateReady,documentEmailAdmin:Boolean(documentEmail.allowed(user,role,auth,appGateReady)&&!previewRequest)});
         if(req.method!=='POST')return response(res,405,{error:'Method not allowed'});
         const body=await securityBody(req);
         const result=appLogin?await performAppSignIn(securityStore,security,signIn,user,body,req.headers.cookie,emailAllowed):
@@ -366,6 +369,23 @@ const server=http.createServer(async(req,res)=>{
         if(appLogin&&!appGateReady&&!result.error&&body.operation==='recovery')appGateReady=await securityStore.transact(state=>bootSignIn(state,signIn,security));
         if(result.cookie)res.setHeader('set-cookie',result.cookie);
         return result.error?response(res,400,{error:result.error}):response(res,200,{qr:result.qr,codes:result.codes});
+      }
+      if(url.pathname==='/api/security/document-email'){
+        if(!documentEmail.managed)return response(res,404,{error:'In-app document email settings are not enabled.'});
+        if(previewRequest||req.headers['sec-fetch-site']==='cross-site'||!documentEmail.allowed(user,role,auth,appGateReady))
+          return response(res,403,{error:'A protected administrator with recent authenticator verification is required.'});
+        if(req.method==='GET')return response(res,200,documentEmail.describe(securityState));
+        if(req.method!=='POST')return response(res,405,{error:'Method not allowed'});
+        let input;
+        try{input=await securityBody(req);}
+        catch(error){return response(res,error.message==='Untrusted request origin'?403:400,{error:'Invalid email settings request.'});}
+        const activeRole=roleFor(await load(),user);
+        const result=await securityStore.transact(latest=>{
+          const fresh=appLogin?appAuthView(latest,security,signIn,user,req.headers.cookie,emailAllowed):securityView(latest,security,user,req.headers.cookie);
+          if(!documentEmail.allowed(user,activeRole,fresh,appGateReady))return {status:403,error:'Verify your authenticator again before saving.'};
+          return documentEmail.change(latest,input,user);
+        });
+        return response(res,result.status,result.settings||{error:result.error});
       }
       if(url.pathname==='/api/security/invite'){
         const bootstrap=!appLogin&&security.mode==='optional'&&security.owners.includes(user.email)&&!auth.enrolled&&
@@ -533,6 +553,7 @@ const server=http.createServer(async(req,res)=>{
       res.writeHead(200,{'content-type':image.mime,'content-length':image.bytes.length,'cache-control':'private, no-store','x-content-type-options':'nosniff','cross-origin-resource-policy':'same-origin','referrer-policy':'no-referrer','content-security-policy':"default-src 'none'; frame-ancestors 'none'"});
       return res.end(req.method==='HEAD'?undefined:image.bytes);
     }
+    const {mailer:workOrderMail,office:invoiceOffice,revision:mailRevision}=documentMail;
     const principal=recordPrincipal(current,user,role,permissions,recordScopes);
     const scoped=scopeState(current,principal);
     if(url.pathname==='/api/invoice-packet'||url.pathname==='/api/invoice-office-email'){
@@ -541,13 +562,18 @@ const server=http.createServer(async(req,res)=>{
       if(preview||req.headers['sec-fetch-site']==='cross-site'||
        !['invoice.group','workorders.view','invoices.view','finance.view'].every(x=>permissions.includes(x)))
        return response(res,403,{error:'Project billing access required.'});
-      let draftId=url.searchParams.get('id'),file=url.searchParams.get('file')||'invoice';
+      let draftId=url.searchParams.get('id'),file=url.searchParams.get('file')||'invoice',edited;
       if(sending){
        if(!workOrderMail||!invoiceOffice)return response(res,503,{error:'Configure the office recipient and outbound mailbox first. Download the PDFs to hand them off manually.'});
        let body;
        try{body=await securityBody(req,{allowLocalOrigin:true});}
        catch(error){return response(res,error.message==='Untrusted request origin'?403:400,{error:error.message});}
        if(body.confirmation!=='SEND')return response(res,400,{error:'Confirm the office recipient and invoice packet.'});
+       if(mailRevision&&body.mailRevision!==mailRevision)return response(res,409,{error:'Email settings changed. Reopen the packet and review the recipient before sending.'});
+       if(body.subject!==undefined||body.message!==undefined){
+        try{edited=workOrderMailFields({to:invoiceOffice,subject:body.subject,message:body.message,confirmation:body.confirmation});}
+        catch(error){return response(res,400,{error:error.message});}
+       }
        draftId=body.id;
       }
       const draft=(scoped.projectInvoiceDrafts||[]).find(item=>item.id===draftId);
@@ -569,7 +595,7 @@ const server=http.createServer(async(req,res)=>{
         'content-length':pdf.content.length,'cache-control':'private, no-store','x-content-type-options':'nosniff','referrer-policy':'no-referrer','cross-origin-resource-policy':'same-origin'});
        return res.end(pdf.content);
       }
-      if(draft.handoff)return response(res,409,{error:draft.handoff.status==='accepted'?'This packet was already sent to the office.':'A prior send is pending or unconfirmed. Check with the office before retrying.'});
+      if(draft.handoff)return response(res,409,{error:draft.handoff.status==='accepted'?'The mail service already accepted this packet for the office.':'A prior send is pending or unconfirmed. Check with the office before retrying.'});
       if(draft.options.workorderIds.length>24)return response(res,413,{error:'Too many attachments for one email. Download the packet PDFs and hand them off manually.'});
       const attachments=[];let bytes=0;
       for(const selected of ['invoice',...draft.options.workorderIds]){
@@ -579,6 +605,10 @@ const server=http.createServer(async(req,res)=>{
        if(bytes>14_000_000)return response(res,413,{error:'The packet is too large for email. Download the PDFs and send them separately.'});
        attachments.push(pdf);
       }
+      const packetSizeError=workOrderMail.checkSize?.(attachments);
+      if(packetSizeError)return response(res,413,{error:packetSizeError});
+      if(mailRevision&&documentEmail.view(await securityStore.read()).revision!==mailRevision)
+       return response(res,409,{error:'Email settings changed. Reopen the packet and review the recipient before sending.'});
       const pending=await enqueue(()=>writeState(latest=>{
        const latestRole=roleFor(latest,user);
        const grants=effectiveAccess(latest,user,latestRole);
@@ -592,25 +622,30 @@ const server=http.createServer(async(req,res)=>{
        return true;
       }));
       if(!pending)return response(res,409,{error:'An office handoff already exists for this invoice.'});
-      let accepted=false;
+      let accepted=false,rejection;
       try{
-       const detail=invoiceHandoffText(draft);
+       const detail=edited||invoiceHandoffText(draft);
        const subject=detail.subject.replace(/[\r\n\x00-\x1f\x7f]/g,' ').slice(0,180);
        await workOrderMail.sendPacket({to:invoiceOffice,subject,message:detail.message},attachments);
        accepted=true;
-      }catch{}
+      }catch(error){if(error instanceof MailNotSubmitted)rejection=error;}
       try{
        await enqueue(()=>writeState(latest=>{
         const record=(latest.projectInvoiceDrafts||[]).find(row=>row.id===draft.id);
         if(record?.handoff?.status==='sending'){
-         record.handoff.status=accepted?'accepted':'uncertain';
+         if(rejection)delete record.handoff;
+         else record.handoff.status=accepted?'accepted':'uncertain';
          if(accepted)record.handoff.acceptedAt=new Date().toISOString();
          (latest.events??=[]).unshift({id:randomUUID(),action:'invoice.officeHandoff',reference:draft.id,at:new Date().toISOString(),
-          actor:user.email,detail:(accepted?'Accepted by mail server for ':'SMTP acceptance not confirmed for ')+invoiceOffice});
+          actor:user.email,detail:(accepted?'Accepted by mail server for ':rejection?'Mail service did not submit email for ':'Mail service acceptance not confirmed for ')+invoiceOffice});
          latest.events=latest.events.slice(0,2500);
         }
        }));
-      }catch{console.error('Could not save invoice-office email confirmation. The pending handoff prevents a duplicate send.');}
+      }catch{
+       console.error('Could not save invoice-office email confirmation. The pending handoff prevents a duplicate send.');
+       if(rejection)return response(res,502,{error:'Email was not sent, but the handoff could not be reset. Ask your administrator before trying again.'});
+      }
+      if(rejection)return response(res,rejection.status,{error:rejection.message});
       if(!accepted)return response(res,502,{error:'The email server did not confirm acceptance. Check with the office before attempting another handoff.'});
       return response(res,200,{ok:true,accepted:true,to:invoiceOffice});
     }
@@ -631,8 +666,9 @@ const server=http.createServer(async(req,res)=>{
           const token=randomUUID(), actor=user.email.toLowerCase(), cutoff=Date.now();
           for(const [key,prior] of pdfPreviews)if(prior.expires<=cutoff||prior.actor===actor&&prior.orderId===orderId&&!prior.status)pdfPreviews.delete(key);
           if(pdfPreviews.size>=20)pdfPreviews.delete(pdfPreviews.keys().next().value);
-          pdfPreviews.set(token,{orderId,actor,revision:workOrderPdfRevision(doc),pdf,filename:doc.filename,expires:cutoff+pdfLifetime});
+          pdfPreviews.set(token,{orderId,actor,revision:workOrderPdfRevision(doc),pdf,filename:doc.filename,mailRevision,expires:cutoff+pdfLifetime});
           headers['x-bci-mail-preview']=token;
+          headers['x-bci-mail-from']=workOrderMail.from;
         }
         res.writeHead(200,headers);
         return res.end(pdf);
@@ -644,6 +680,7 @@ const server=http.createServer(async(req,res)=>{
       const job=pdfPreviews.get(body.previewToken);
       if(!job||job.orderId!==body.workorderId||job.actor!==user.email.toLowerCase()||job.expires<=Date.now())
        return response(res,409,{error:'This PDF preview expired. Review a fresh PDF before sending.'});
+      if(job.mailRevision!==mailRevision)return response(res,409,{error:'Email settings changed. Reopen and review the PDF before sending.'});
       let fields;
       try{fields=workOrderMailFields(body);}
       catch(error){return response(res,400,{error:error.message});}
@@ -654,12 +691,18 @@ const server=http.createServer(async(req,res)=>{
       const currentScope=scopeState(latest,recordPrincipal(latest,user,latestRole,grants.permissions,grants.recordScopes));
       const doc=workOrderPdfData(visibleState(currentScope,latestRole,grants.permissions),job.orderId);
       if(!doc||workOrderPdfRevision(doc)!==job.revision)return response(res,409,{error:'The work order changed. Reopen its print preview and review the latest PDF.'});
-      if(job.status)return response(res,409,{error:job.status==='accepted'?'This PDF was already sent.':job.status==='sending'?'This email is already being sent.':'The mail server did not confirm the earlier attempt. Check with your mail administrator before trying again.'});
+      if(job.status)return response(res,409,{error:job.status==='accepted'?'The mail service already accepted this PDF.':job.status==='sending'?'This email is already being sent.':'The mail server did not confirm the earlier attempt. Check with your mail administrator before trying again.'});
+      const sizeError=workOrderMail.checkSize?.([{content:job.pdf}]);
+      if(sizeError)return response(res,413,{error:sizeError});
+      if(mailRevision&&documentEmail.view(await securityStore.read()).revision!==mailRevision)
+       return response(res,409,{error:'Email settings changed. Reopen and review the PDF before sending.'});
       const now=Date.now(), recent=(workOrderSendTimes.get(job.actor)||[]).filter(at=>now-at<60000);
       if(recent.length>=6)return response(res,429,{error:'Email limit reached. Wait a minute and try again.'});
       workOrderSendTimes.set(job.actor,[...recent,now]);job.status='sending';
       try{await workOrderMail.send(fields,job.pdf,job.filename);job.status='accepted';}
-      catch{job.status='uncertain';return response(res,502,{error:'The mail server did not confirm acceptance. Check with your mail administrator before trying again.'});}
+      catch(error){
+       if(error instanceof MailNotSubmitted){delete job.status;return response(res,error.status,{error:error.message});}
+       job.status='uncertain';return response(res,502,{error:'The mail server did not confirm acceptance. Check with your mail administrator before trying again.'});}
       try{
        await enqueue(()=>writeState(state=>{
         (state.events??=[]).unshift({id:randomUUID(),at:new Date().toISOString(),action:'workorder.emailPdf',actor:user.email,
@@ -768,7 +811,7 @@ const server=http.createServer(async(req,res)=>{
       const fleet=vehiclesView(current,principal);
       exposed.calendar=calendarView(current,scoped,principal,fleet);
       return response(res,200,{...exposed,workOrderEmail:role==='admin'&&!preview?{enabled:!!workOrderMail,from:workOrderMail?.from}:undefined,
-        invoiceOfficeEmail:!preview&&permissions.includes('invoice.group')?{enabled:Boolean(workOrderMail&&invoiceOffice),to:invoiceOffice,from:workOrderMail?.from}:undefined,warehouseFieldPurchases:warehouseFieldPurchases(current,scoped,principal),teamAccess:role==='admin'?Object.fromEntries([...new Set([user.email,...(current.users||[]).map(member=>member.email),...(preview?[]:(process.env.BCI_ADMIN_EMAILS||'').split(',').map(email=>email.trim().toLowerCase()).filter(Boolean))])].map(email=>{
+        invoiceOfficeEmail:!preview&&permissions.includes('invoice.group')?{enabled:Boolean(workOrderMail&&invoiceOffice),to:invoiceOffice,from:workOrderMail?.from,revision:mailRevision||undefined}:undefined,warehouseFieldPurchases:warehouseFieldPurchases(current,scoped,principal),teamAccess:role==='admin'?Object.fromEntries([...new Set([user.email,...(current.users||[]).map(member=>member.email),...(preview?[]:(process.env.BCI_ADMIN_EMAILS||'').split(',').map(email=>email.trim().toLowerCase()).filter(Boolean))])].map(email=>{
           const account={email};
           const effectiveRole=preview&&email===previewEmail?role:roleFor(current,account);
           return [email,{protectedAdmin:(process.env.BCI_ADMIN_EMAILS||'').split(',').some(value=>value.trim().toLowerCase()===email.toLowerCase())||process.env.APP_AUTH_MODE==='local'&&email==='local-admin@example.invalid',role:effectiveRole,...effectiveAccess(current,account,effectiveRole)}];

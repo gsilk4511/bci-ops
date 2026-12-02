@@ -10,8 +10,38 @@ async function request(path,body){
  if(!response.ok)throw Error(result.error||'Request failed');
  return result;
 }
+const emailEndpoint='/api/security/document-email';
+let emailRevision;
+function renderDocumentEmail(state){
+ const form=$('document-email-form');
+ emailRevision=state.revision;
+ form.elements.enabled.checked=state.enabled;
+ for(const [name,options,label] of [['from',state.senders,'Select a mailbox'],['office',state.offices,'No office recipient']]){
+  const blank=new Option(label,'');
+  form.elements[name].replaceChildren(blank,...options.map(address=>new Option(address,address)));
+  form.elements[name].value=state[name];
+ }
+ $('document-email-status').textContent=(state.provider==='microsoft365'?'Microsoft 365':'SMTP')+
+  (state.available?' is configured.':state.enabled?' is not ready. Check the server configuration.':' document email is disabled.');
+}
+$('document-email-form').addEventListener('submit',async event=>{
+ event.preventDefault();
+ const form=event.currentTarget,button=form.querySelector('button');
+ button.disabled=true;
+ try{
+  renderDocumentEmail(await request(emailEndpoint,{enabled:form.elements.enabled.checked,from:form.elements.from.value,
+   office:form.elements.office.value,revision:emailRevision}));
+  $('document-email-status').textContent+=' Settings saved.';
+ }catch(error){$('document-email-status').textContent=error.message;}
+ finally{button.disabled=false;}
+});
 async function refresh(){
  const state=await request(endpoint);
+ $('document-email').hidden=!state.documentEmailAdmin;
+ if(state.documentEmailAdmin){
+  try{renderDocumentEmail(await request(emailEndpoint));}
+  catch(error){$('document-email').hidden=true;setFeedback(error.message);}
+ }
  if(state.appLogin){
   $('setup').hidden=true;$('signin').hidden=true;$('admin').hidden=true;$('agent').hidden=true;
   $('continue').hidden=!(state.allowed&&state.rolloutReady);

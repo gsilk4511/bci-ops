@@ -36,6 +36,7 @@ export function addWorkOrderEmail(preview,toolbar,{id,title,from,enabled,request
    }
    const filename=/filename="([A-Za-z0-9_.-]+)"/.exec(r.headers.get('content-disposition')||'')?.[1]||'BCI-Work-Order.pdf';
    token=r.headers.get('x-bci-mail-preview');
+   if(token)sender.textContent='From: '+(r.headers.get('x-bci-mail-from')||from);
    url=URL.createObjectURL(await r.blob());
    const open=el('a',{textContent:'View PDF',href:url,target:'_blank',rel:'noopener noreferrer'});
    const download=el('a',{textContent:'Download PDF',href:url,download:filename});
@@ -60,7 +61,7 @@ export function addWorkOrderEmail(preview,toolbar,{id,title,from,enabled,request
     if([409,502].includes(r.status))finished=true;
     status.textContent=body.error||'The email server did not confirm acceptance.';return;
    }
-   status.textContent='Sent to '+body.to+' (accepted by the mail server).';finished=true;
+   status.textContent='Mail service accepted the email for '+body.to+'. Delivery is not confirmed.';finished=true;
   }catch{
    status.textContent='Could not confirm the send. Check your mail server before retrying.';finished=true;
   }finally{working=false;send.disabled=finished;}
