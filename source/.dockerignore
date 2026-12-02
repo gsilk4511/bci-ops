@@ -1,0 +1,15 @@
+.env
+.env.*
+node_modules
+data
+.git
+*.zip
+
+mariadb.env
+source/
+
+# Catalog images are not shipped with Operations.
+Server/CatalogPhotos
+
+# Game audio is not part of the release.
+Server/VehicleSounds/mw-*.mp3
