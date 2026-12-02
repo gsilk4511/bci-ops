@@ -1,3 +1,7 @@
+# 0.10.26 — Inline field journal notes
+
+- Notes begin beside the entry type. Actions → Edit Notes shows inline editors for your own originals, with Save only on changed notes. Actions → Done Editing exits the mode. Payroll, invoice and closeout snapshots are unchanged.
+
 # 0.10.25 — Sort and filter work orders
 
 - Work Orders opens on Active (released only) and sorts by project number, then numeric work order sequence. All, Invoiced, and Closed / paid filters and configurable sorting are shared by desktop and mobile. No changes to stored records or billing rules.

@@ -2,7 +2,7 @@
 services:
   bci-operations:
     build: .
-    image: bci-operations:0.10.25
+    image: bci-operations:0.10.26
     container_name: bci-operations-secure
     restart: unless-stopped
     user: "99:100"

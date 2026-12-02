@@ -10,7 +10,7 @@ import {materialGridPage,validMaterialSelection} from './modules/material-grid.j
 import {servicesPage} from './modules/services.js';
 import {changelogPage,wireChangelog} from './modules/changelog.js';
 import {assignmentLink} from './modules/record-assignments.js';
-import {canEditJournalNote,receiptPicker,receiptPayload} from './modules/work-entry.js';
+import {receiptPicker,receiptPayload} from './modules/work-entry.js';
 import {clientPortal,readyForProgress} from './modules/project-billing.js';
 import {wireProfileWeather} from './modules/profile-weather.js';
 import {projectAbbreviationHint} from './modules/work-order-label.js';
@@ -43,6 +43,7 @@ import { accessDescriptors, effectiveModuleAccess, profileEditorValues, modeLabe
 import { testingPage } from './modules/database-testing.js';
 import { detail } from './modules/work-order-detail.js';
 import {wireFieldJournal} from './modules/field-journal.js';
+import {wireJournalNoteEditor} from './modules/journal-note-editor.js';
 import {wireWorkorderActions} from './modules/work-order-actions.js';
 import { projectDetail } from './modules/project-detail.js';
 import { invoiceDocument } from './modules/invoice-document.js';
@@ -102,7 +103,7 @@ const visibleView=id=>id==='invoices'?!practiceMode&&can('invoices.view')&&can('
 
 const formPermissions={customer:'customer.create',contact:'contact.create',project:'project.create','new-project':'project.create','project-contact':'project.contact','clock-setup':'clock.in',
  workorder:'workorder.create',approve:'workorder.approve',change:'change.create','log-time':'entry.add','log-materials':'entry.add','client-markup':'pricing.client','project-rate':'pricing.project','project-invoice':'invoice.group',
- 'entry-note':'entry.update','workorder-print':'workorders.view','project-invoice-print':'invoices.view','legacy-print':'invoices.view',
+ 'workorder-print':'workorders.view','project-invoice-print':'invoices.view','legacy-print':'invoices.view',
  close:'workorder.close',review:'workorder.review','warehouse-receive':'inventory.receive',
  'warehouse-item':'catalog.create',service:'catalog.create',invoice:'invoice.record',payment:'invoice.pay',catalog:'catalog.create',reserve:'settings.reserve'};
 function nav(){
@@ -649,7 +650,9 @@ function openProjectInvoice(w,billingStage='progress'){
  $('#invoicePreview').addEventListener('click',()=>{try{printDocument(invoiceDocument(buildDraft()));}catch(error){show(error.message,true);}});
 }
 // The shell selects a screen and binds shared UI controls. Each screen owns its markup.
+let journalNoteEditor=null;
 function render(){
+ journalNoteEditor=null;
  nav();
  const views={calendar:calendarPage,fleet:fleetPage,staff:staffPage,invoices:invoicesPage,estimates:estimatesPage,training:trainingPage,notifications:notificationsPage,tickets:ticketsPage,dashboard,customers,projects:projectsHub,workorders,inventory:warehouse,money:moneyPage,reports,payroll:payrollPage,services:servicesPage,catalog:catalogPage,team:teamPage,testing:testingPage,'spend-clock':spendClockPage,changelog:changelogPage,trash:trashPage};
  const allowed=visibleView(view);
@@ -668,7 +671,10 @@ function render(){
  wireRecords();
  if(view==='workorders'&&allowed&&selectedWO){
   const journal=$('#app').querySelector('[data-field-journal]');
-  if(journal)wireFieldJournal(journal);
+  if(journal){
+   wireFieldJournal(journal);
+   journalNoteEditor=wireJournalNoteEditor($('#app'),wo(selectedWO),payload=>send('entry.editNote',payload,{reloadAfter:false}));
+  }
  }
  if(view==='workorders'&&allowed&&!selectedWO)wireWorkOrders($('#app'));
  if(view==='catalog'&&allowed)wirePricingPage($('#app'));
@@ -734,6 +740,7 @@ function clearSession(message){
  clearCalendar();
  $('.bci-photo-viewer[open]')?.close();
  ++loadSequence;
+ journalNoteEditor=null;
  accessFingerprint='';data=null;me=null;selectedWO=null;selectedProject=null;selectedClientPortal=null;
  $('#nav').replaceChildren();$('#modalContent').replaceChildren();$('#modal').hidden=true;
  document.querySelector('#trainingGuide')?.remove();
@@ -822,17 +829,18 @@ let accessFingerprint='';
 window.addEventListener?.('focus',refreshAccess);
 document.addEventListener('visibilitychange',refreshAccess);
 if(typeof setInterval==='function')setInterval(refreshAccess,15000);
-async function send(action,payload){
+async function send(action,payload,{reloadAfter=true}={}){
  if(practiceMode){
   const result=await practiceRequest(action,payload);
   await reload();show('Saved in practice');return result;
  }
- const r=await fetch('/api/action',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,data:payload})});const j=await r.json();if(!r.ok||!j.ok){if(r.status===401||r.status===403)await refreshAccess();throw Error(j.error||'Could not save');}if(['timeAttribution.apply','payroll.reopen','entry.importHoursApply'].includes(action))payrollDraft=null;try{await reload();show('Saved');}catch{show('Saved. Refresh the page to see the update.',true);}return j.result;}
+ const r=await fetch('/api/action',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,data:payload})});const j=await r.json();if(!r.ok||!j.ok){if(r.status===401||r.status===403)await refreshAccess();throw Error(j.error||'Could not save');}if(['timeAttribution.apply','payroll.reopen','entry.importHoursApply'].includes(action))payrollDraft=null;if(!reloadAfter)return j.result;try{await reload();show('Saved');}catch{show('Saved. Refresh the page to see the update.',true);}return j.result;}
 const f=(name,label,opts={})=>`<div class="field"><label for="f_${name}">${esc(label)}</label>${opts.select?`<select id="f_${name}" name="${name}" ${opts.hint?`aria-describedby="hint_${name}"`:''} ${opts.required?'required':''}>${opts.select.map(([val,txt])=>`<option value="${esc(val)}" ${val===opts.value?'selected':''}>${esc(txt)}</option>`).join('')}</select>`:opts.textarea?`<textarea id="f_${name}" name="${name}" ${opts.hint?`aria-describedby="hint_${name}"`:''} ${opts.required?'required':''} placeholder="${esc(opts.placeholder||'')}">${esc(opts.value||'')}</textarea>`:`<input id="f_${name}" name="${name}" ${opts.hint?`aria-describedby="hint_${name}"`:''} type="${opts.type||'text'}" ${opts.required?'required':''} ${opts.min!=null?`min="${opts.min}"`:''} ${opts.step?`step="${opts.step}"`:''} value="${esc(opts.value||'')}" placeholder="${esc(opts.placeholder||'')}">`}${opts.hint?`<small class="inlinehint" id="hint_${name}">${esc(opts.hint)}</small>`:''}</div>`;
 const choose=arr=>arr.map(x=>[x.id,x.name]);
 document.querySelector('#refreshApp')?.addEventListener('click',event=>{
  const button=event.currentTarget;
  if(button.disabled||!me||!guardEstimateNavigation())return;
+ if(journalNoteEditor?.pending()){show('Save or undo your journal note changes before refreshing.',true);return;}
  const open=document.querySelector('#modal:not([hidden]), dialog[open]');
  if(open?.querySelector('[data-saving="true"]')){
   show('Wait for saving to finish before refreshing.',true);return;
@@ -1134,14 +1142,6 @@ function openForm(kind,entryId){if(formPermissions[kind]&&!can(formPermissions[k
  case 'client-markup':return openClientMarkup();
  case 'project-rate':return openProjectRate();
  case 'log-time':return openWorkEntry(w,false);
- case 'entry-note': {
-  const entry=w?.entries.find(item=>item.id===entryId);
-  if(!entry||!canEditJournalNote(w,entry))return;
-  return modal('Edit field journal notes',
-   f('note','Notes',{textarea:true,value:entry.journalNote??entry.description}),
-   values=>send('entry.editNote',{workorderId:w.id,entryId:entry.id,revision:entry.journalNoteRevision||'',note:values.note}),
-   '<p class="muted">Applies to the work-order journal. Payroll and invoice descriptions are preserved.</p>');
- }
  case 'log-materials':return openWorkEntry(w,true);
  case 'close':return modal('Submit completed work order','',()=>send('workorder.close',{workorderId:w.id}),'<div class="notice green">A snapshot of every entry and signed change will be preserved for review.</div>');
  case 'workorder-print':return w&&can('workorders.view')?printDocument(workOrderDocument(w)):undefined;
@@ -1218,6 +1218,15 @@ function approveChange(changeId){if(!can('change.approve'))return;const w=wo(sel
 document.addEventListener('click',e=>{const target=e.target.closest('[data-nav],[data-project],[data-wo],[data-open],[data-change],[data-print],[data-client-portal]');if(!target)return;if(target.dataset.nav&&target.dataset.nav!==view&&!guardEstimateNavigation())return;if(target.dataset.nav&&visibleView(target.dataset.nav)){if(e.isTrusted&&target.matches('#nav .nav-item'))menuSounds.play();view=target.dataset.nav;selectedWO=null;selectedProject=null;selectedClientPortal=null;render();if(e.detail===0&&target.classList.contains('nav-item'))$('#nav').querySelector?.('[aria-current="page"]')?.focus({preventScroll:true});}if(target.dataset.clientPortal&&can('customers.view')&&customer(target.dataset.clientPortal)){selectedClientPortal=target.dataset.clientPortal;selectedWO=null;selectedProject=null;view='customers';render();}if(target.dataset.project&&can('projects.view')){selectedProject=target.dataset.project;selectedWO=null;view='projects';render();}if(target.dataset.wo&&can('workorders.view')){selectedWO=target.dataset.wo;view='workorders';render();}if(target.dataset.open)openForm(target.dataset.open,target.dataset.entryId);if(target.dataset.change)approveChange(target.dataset.change);if(target.dataset.print)window.print();});
 document.addEventListener('keydown',event=>{
  if(event.key==='Escape'&&!$('dialog[open]')&&!$('.bci-photo-viewer[open]')&&!$('#modal').hidden&&!$('#actionForm')?.dataset.saving&&!$('#catalogImport')?.dataset.saving)$('#modal').hidden=true;
+});
+document.addEventListener('click',event=>{
+ if(!journalNoteEditor?.pending())return;
+ if(!event.target.closest('[data-nav],[data-project],[data-wo],[data-client-portal],[data-entry-mode],[data-open],[data-assign-price],[data-change],[data-cal-schedule],.bci-cal-back,#signOut,#testPermissions,[data-delete-workorder]'))return;
+ event.preventDefault();event.stopImmediatePropagation();
+ show('Save or undo your journal note changes first.',true);
+},true);
+window.addEventListener?.('beforeunload',event=>{
+ if(journalNoteEditor?.pending()){event.preventDefault();event.returnValue='';}
 });
 wireWorkorderActions(document);
 $('#closeModal').addEventListener('click',()=>{if(!$('#actionForm')?.dataset.saving&&!$('#catalogImport')?.dataset.saving)$('#modal').hidden=true;});

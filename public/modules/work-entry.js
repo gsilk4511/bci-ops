@@ -1,3 +1,4 @@
+import {ownsJournalNote} from './journal-note-owner.js';
 import {travelEntryFields,bindTravelEntryFields,travelEntryPayload} from './travel-entry-fields.js';
 import {data,me,can,esc,f,modal,send,render,show,practiceMode,wo} from '../app.js';
 
@@ -28,7 +29,7 @@ const entryOwner=(entry)=>Boolean(me?.email)&&Boolean(entry.employeeEmail||Strin
 const entryAvailable=(order,entry)=>!practiceMode&&can('workorders.view')&&!order.invoice&&Boolean(order.approvedAt)&&
  (me?.role==='admin'||can('entry.manage')||entryOwner(entry))&&!entry.payrollLocked&&!entry.hoursImport;
 export const canEditJournalNote=(order,entry)=>!practiceMode&&can('workorders.view')&&can('entry.update')&&Boolean(order.approvedAt)&&
- (me?.role==='admin'||can('entry.manage')||entryOwner(entry));
+ ownsJournalNote(entry,me?.email);
 export const canEditEntry=(order,entry)=>entryAvailable(order,entry)&&can('entry.update');
 export const canRemoveEntry=(order,entry)=>entryAvailable(order,entry)&&can('entry.remove');
 let editingOrder=null;

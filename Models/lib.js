@@ -1,10 +1,11 @@
+import {ownsJournalNote} from '../public/modules/journal-note-owner.js';
 import {projectAbbreviation} from '../public/modules/work-order-label.js';
 import {DEFAULT_TRIP_CHARGE,entryCharge,isInternalCostOnly} from '../public/modules/work-entry-charge.js';
 import {calendarAction} from './calendar.js';
 import {saveDashboardLayout} from './dashboard-layouts.js';
 import {attributedEmail} from './time-attribution.js';
 import {completeAssignedCleanup,vehiclesAction} from './vehicles.js';
-import {checkWorkReceipt,saveWorkReceipt,stockMovement,editWorkEntry,mayEditWorkEntry,logEntryChange} from './work-entry.js';
+import {checkWorkReceipt,saveWorkReceipt,stockMovement,editWorkEntry,logEntryChange} from './work-entry.js';
 import {staffName} from './staff.js';
 import {applyWorkHours} from './work-hours-import.js';
 import {businessManagerAction} from './business-manager.js';
@@ -452,14 +453,14 @@ export function applyAction(state, action, data={}, actor={email:'system'}) {
     case 'entry.editNote': {
       const wo=woFor(state,data.workorderId);
       const entry=find(wo.entries,data.entryId,'Field journal entry');
-      if(!mayEditWorkEntry(entry,actor))throw Error('You can only edit entries recorded under your account');
+      if(!wo.approvedAt||!ownsJournalNote(entry,actor.email))throw Error('You can only edit your own notes on a released work order');
       if((entry.journalNoteRevision||'')!==data.revision)throw Error('This note changed. Refresh the work order and try again');
       // Note overlay is journal-only; neither the approved payroll row nor billing snapshot changes.
       const old=structuredClone(entry);
       entry.journalNote=text(data.note,'Work notes',1000);
       entry.journalNoteRevision=id('note');
       logEntryChange(state,wo,action,actor,old,entry);
-      result={id:entry.id};break;
+      result={id:entry.id,journalNote:entry.journalNote,journalNoteRevision:entry.journalNoteRevision};break;
     }
     case 'entry.update':
     case 'entry.remove': {

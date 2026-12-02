@@ -131,13 +131,16 @@ test('each tab module links and renders with shared live state',async()=>{
  assert.equal(entry.namespace.formPermissions.catalog,'catalog.create');
 
  assert.match(entry.namespace.detail(state.workorders[0]),/scope/i);
- // The on-screen field journal keeps all metadata above a full-width, escaped note.
- const journalEntry={id:'layout-1',type:'labor',date:'2026-11-16',tech:'Sample Tech',name:'Cable technician',
+ // The journal starts escaped notes beside the work type, below compact metadata.
+ const journalEntry={id:'layout-1',createdBy:state.me.email,type:'labor',date:'2026-11-16',tech:'Sample Tech',name:'Cable technician',
   quantity:25/3,unit:'hr',rate:95,technicianIcon:'rj45',description:'Original note',journalNote:'First line\nSecond line <sample>'};
  const journalOrder={...state.workorders[0],status:'released',approvedAt:'2026-11-16T12:00:00Z',entries:[journalEntry,{...journalEntry,id:'layout-2',type:'material',
-  quantity:1.2345,unit:'box',rate:0,name:'Boxes',technicianIcon:'rj45',journalNote:undefined}]};
+  quantity:1.2345,unit:'box',rate:0,name:'Boxes',technicianIcon:'rj45',createdBy:'someone-else@example.invalid',journalNote:undefined}]};
  const journal=entry.namespace.detail(journalOrder);
- assert.match(journal,/field-journal-meta[\s\S]*?Date \/ tech[\s\S]*?Sample Tech[\s\S]*?Qty[\s\S]*?8\.33 hr[\s\S]*?Charge[\s\S]*?\$791\.67[\s\S]*?<\/dl>[\s\S]*?field-journal-work">Cable technician[\s\S]*?field-journal-note">First line\nSecond line &lt;sample&gt;/);
+ assert.match(journal,/field-journal-meta[\s\S]*?Date \/ tech[\s\S]*?Sample Tech[\s\S]*?Qty[\s\S]*?8\.33 hr[\s\S]*?Charge[\s\S]*?\$791\.67[\s\S]*?<\/dl>[\s\S]*?field-journal-work">Cable technician<\/strong><span class="ticket-text field-journal-note" data-journal-note-text>First line\nSecond line &lt;sample&gt;/);
+ assert.match(journal,/id="workorderActionsPanel"[\s\S]*?data-journal-note-mode[^>]*>Edit Notes/);
+ assert.match(journal,/data-journal-note-editor="layout-1" hidden[\s\S]*?type="submit" hidden>Save/);
+ assert.doesNotMatch(journal,/data-journal-note-editor="layout-2"|data-open="entry-note"/);
  assert.match(journal,/data-entry-mode="wo_demo">Edit Work Order/);
  assert.doesNotMatch(journal,/data-entry-edit=/);
  assert.match(journal,/1\.2345 box/);

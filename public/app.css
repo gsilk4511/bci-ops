@@ -141,15 +141,20 @@ button.danger{background:#a72323;border:2px solid #8a1818;border-radius:8px;colo
 
 /* Original Field Journal: keep entry metadata compact and give notes the full row. */
 .field-journal-list{margin:8px 0 0;padding:0;list-style:none}
-.field-journal-entry{padding:12px 0;border-top:1px solid #dce3dc;min-width:0}
+.field-journal-entry{padding:8px 0;border-top:1px solid #dce3dc;min-width:0}
 [data-theme=dark] .field-journal-entry{border-color:#3e4942}
-.field-journal-meta{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,auto) minmax(0,auto);align-items:start;gap:6px 14px;margin:0 0 8px}
+.field-journal-meta{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,auto) minmax(0,auto);align-items:start;gap:6px 14px;margin:0 0 3px}
 .field-journal-meta div,.field-journal-note{min-width:0}
 .field-journal-meta dt{font-size:.72rem;font-weight:700;text-transform:uppercase;letter-spacing:.04em}
 .field-journal-meta dd{margin:2px 0 0;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
 .field-journal-meta div:last-child{text-align:right}
 .field-journal-work{font-weight:600;overflow-wrap:anywhere}
-.field-journal-note{margin:3px 0 6px}
+.field-journal-note{font-weight:400}
+.field-journal-entry:has(.field-journal-note-editor:not([hidden])) .field-journal-note{display:none}
+.field-journal-note:not([hidden])::before{content:" · ";white-space:pre}
+.field-journal-note-editor:not([hidden]){display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 8px;align-items:start;margin-top:5px}
+.field-journal-note-editor textarea{min-width:0;min-height:2.5em;width:100%;box-sizing:border-box;resize:vertical}
+.field-journal-note-error{grid-column:1/-1;margin:0;font-weight:600}
 @media(max-width:420px){.field-journal-meta{gap:4px 8px}.field-journal-meta .muted{display:block}}
 
 /* Work Orders on phones: one compact summary line; expand for scope and links. */

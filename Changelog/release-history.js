@@ -3,6 +3,7 @@
 const section = (title, ...items) => ({title, items});
 const release = (version, title, summary, ...sections) => ({version, title, summary, sections});
 const releaseDates={
+ '0.10.26':'2026-12-02',
  '0.10.25':'2026-12-02',
  '0.10.24':'2026-12-01',
  '0.10.23':'2026-12-01',
@@ -85,6 +86,7 @@ Object.assign(releaseDates, {
 });
 // Owner time modeled from the release timeline; no previously reported total used.
 const developmentMinutes={
+ "0.10.26": 0,
  "0.10.25": 0,
  "0.10.24": 0,
  "0.10.23": 0,
@@ -181,6 +183,9 @@ const developmentMinutes={
  "Pilot": 185
 };
 export const releases = [
+ release('0.10.26','Inline journal notes','Read a compact field journal and edit your own notes in place.',
+  section('Field Journal','Choose Actions → Edit Notes. A Save button appears alongside each changed note. Use Actions → Done Editing when finished. Printing the work order uses the updated notes; stored billing, payroll and closeout records stay unchanged.')),
+
  release('0.10.25','Work order sorting and filters','Open on released work orders in project and work order number order.',
   section('Work Orders','Switch between All, Active, Invoiced and Closed / paid. Sort using the same controls on phones and desktop. Existing records and billing rules are unchanged.')),
 
