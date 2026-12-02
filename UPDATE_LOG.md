@@ -1,3 +1,7 @@
+# 0.10.27 — Compact journal entry layout
+
+- Date and technician sit on the left; quantity and charge sit on the right. Labor type and notes stay together below. Narrow views wrap the metadata, with modest spacing between records.
+
 # 0.10.26 — Inline field journal notes
 
 - Notes begin beside the entry type. Actions → Edit Notes shows inline editors for your own originals, with Save only on changed notes. Actions → Done Editing exits the mode. Payroll, invoice and closeout snapshots are unchanged.

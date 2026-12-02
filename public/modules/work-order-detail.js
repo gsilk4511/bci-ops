@@ -13,17 +13,26 @@ import {fieldJournal} from './field-journal.js';
 import { bill, billingName, can, clockPanel, contactLine, customer, customerLaborSummary, empty, esc, fmt, jobContact, me, project, projectLabel, status } from '../app.js';
 
 const journalHours = new Intl.NumberFormat('en-US', {maximumFractionDigits: 2});
+function journalDate(value) {
+ const date=String(value??'');
+ const match=/^(\d{4})-(\d{2})-(\d{2})$/.exec(date);
+ if(!match)return esc(date||'Not recorded');
+ const [,year,month,day]=match;
+ return `<time datetime="${date}">${Number(month)}/${Number(day)}/${year.slice(-2)}</time>`;
+}
 function journalEntries(order) {
  return fieldJournal(order.entries,me?.email,(entry,owned,hidden) => {
   const qty = Number.isFinite(entry.quantity) && /^(hr|hours?)$/i.test(entry.unit ?? '')
    ? journalHours.format(entry.quantity) : entry.quantity;
   const note = entry.journalNote ?? entry.description;
+  const technician = entry.employeeAttribution?.email || entry.employeeEmail || entry.tech;
   const editable=canEditJournalNote(order,entry);
   return `<li class="field-journal-entry" data-journal-owned="${owned}" data-journal-note-row${hidden?' hidden':''}>
    <dl class="field-journal-meta">
-    <div><dt>Date / tech</dt><dd>${esc(entry.date)} <span class="muted"><span class="work-order-tech-identity">${workOrderTechnicianIcon(entry.technicianIcon,esc)}<span>${esc(entry.tech)}</span></span></span></dd></div>
-    <div><dt>Qty</dt><dd>${esc(qty)} ${esc(entry.unit)}</dd></div>
-    <div><dt>Charge</dt><dd>${fmt(entryCharge(entry))}${entry.sharedTravel?' <small>Shared travel</small>':isTripCharge(entry)?' <small>Base trip</small>':''}</dd></div>
+    <div class="journal-meta-date"><dt>Date:</dt><dd>${journalDate(entry.date)}</dd></div>
+    <div class="journal-meta-tech"><dt>Tech:</dt><dd><span class="work-order-tech-identity muted">${workOrderTechnicianIcon(entry.technicianIcon,esc)}<span>${esc(technician)}</span></span></dd></div>
+    <div class="journal-meta-qty"><dt>Qty:</dt><dd>${esc(qty)} ${esc(entry.unit)}</dd></div>
+    <div class="journal-meta-charge"><dt>Charge:</dt><dd>${fmt(entryCharge(entry))}${entry.sharedTravel?' <small>Shared travel</small>':isTripCharge(entry)?' <small>Base trip</small>':''}</dd></div>
    </dl>
    <div class="field-journal-line"><strong class="field-journal-work">${esc(entry.name)}</strong><span class="ticket-text field-journal-note" data-journal-note-text${note?'':' hidden'}>${esc(note)}</span></div>
    ${entry.hoursImport?'<small class="muted"> · '+(entry.hoursImport.payrollDisposition==='locked-addendum'?'Internal cost only · Locked payroll addendum':entry.payrollExcluded?'Internal cost only · Estimated, not in payroll':'Internal cost only · Imported hours')+'</small>':''}
