@@ -153,6 +153,15 @@ button.danger{background:#a72323;border:2px solid #8a1818;border-radius:8px;colo
 @media(max-width:420px){.field-journal-meta{gap:4px 8px}.field-journal-meta .muted{display:block}}
 
 /* Work Orders on phones: one compact summary line; expand for scope and links. */
+.wo-list-toolbar{display:flex;flex-wrap:wrap;align-items:end;gap:8px 12px;margin-bottom:12px}
+.wo-list-toolbar label{display:grid;gap:4px;min-width:0;font-size:.78rem;font-weight:700}
+.wo-list-toolbar select{min-width:0;max-width:100%}
+.wo-list-toolbar p{margin:0 0 8px auto}
+@media(max-width:480px){
+ .wo-list-toolbar{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,.8fr)}
+ .wo-list-toolbar label:first-child,.wo-list-toolbar p{grid-column:1/-1}
+ .wo-list-toolbar p{margin:0}
+}
 .wo-mobile{display:none}
 @media screen and (max-width:740px){
  .wo-desktop{display:none}

@@ -60,6 +60,13 @@ test('each tab module links and renders with shared live state',async()=>{
   {...order,id:'released-sample',status:'ready-for-review',createdAt:'2026-11-17'},
   {...order,id:'legacy-sample',status:'awaiting-signoff',createdAt:null,description:''}
  ];
+ assert.match(entry.namespace.workorders(),/No active work orders found/);
+ let changeView;
+ const controls={addEventListener:(type,fn)=>{if(type==='change')changeView=fn;}};
+ load(path.join(root,'modules','work-orders.js')).namespace.wireWorkOrders({
+  querySelector:selector=>selector==='[data-wo-list-controls]'?controls:{},
+ });
+ changeView({target:{dataset:{woListOption:'filter'},value:'all'}});
  const woMarkup=entry.namespace.workorders();
  const mobileMarkup=woMarkup.split('<div class="wo-mobile">')[1];
  const desktopMarkup=woMarkup.split('<div class="wo-mobile">')[0];
@@ -79,7 +86,8 @@ test('each tab module links and renders with shared live state',async()=>{
  assert.match(mobileMarkup,/>Released</);
  assert.match(mobileMarkup,/>Not released</);
  state.workorders=[];
- assert.match(entry.namespace.workorders(),/<div class="wo-mobile"><div class="empty">No records found/);
+ assert.match(entry.namespace.workorders(),/<div class="empty">No work orders found/);
+ changeView({target:{dataset:{woListOption:'filter'},value:'active'}});
  state.workorders=originalWorkOrders;
  Object.assign(order,originalOrder);
  }
@@ -126,7 +134,7 @@ test('each tab module links and renders with shared live state',async()=>{
  // The on-screen field journal keeps all metadata above a full-width, escaped note.
  const journalEntry={id:'layout-1',type:'labor',date:'2026-11-16',tech:'Sample Tech',name:'Cable technician',
   quantity:25/3,unit:'hr',rate:95,technicianIcon:'rj45',description:'Original note',journalNote:'First line\nSecond line <sample>'};
- const journalOrder={...state.workorders[0],approvedAt:'2026-11-16T12:00:00Z',entries:[journalEntry,{...journalEntry,id:'layout-2',type:'material',
+ const journalOrder={...state.workorders[0],status:'released',approvedAt:'2026-11-16T12:00:00Z',entries:[journalEntry,{...journalEntry,id:'layout-2',type:'material',
   quantity:1.2345,unit:'box',rate:0,name:'Boxes',technicianIcon:'rj45',journalNote:undefined}]};
  const journal=entry.namespace.detail(journalOrder);
  assert.match(journal,/field-journal-meta[\s\S]*?Date \/ tech[\s\S]*?Sample Tech[\s\S]*?Qty[\s\S]*?8\.33 hr[\s\S]*?Charge[\s\S]*?\$791\.67[\s\S]*?<\/dl>[\s\S]*?field-journal-work">Cable technician[\s\S]*?field-journal-note">First line\nSecond line &lt;sample&gt;/);

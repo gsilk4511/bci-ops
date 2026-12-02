@@ -1,3 +1,4 @@
+import {defaultWorkOrderView, selectWorkOrders, workOrderFilters, workOrderSorts} from './work-order-list-view.js';
 import {workOrderLabel} from './work-order-label.js';
 import {workOrderTechnicianIcons} from './work-order-technician-icon.js';
 import {recordTools, recordManager, managingRecords} from './records.js';
@@ -46,13 +47,51 @@ function mobileRow(w) {
   </details></li>`;
 }
 
+// Remember choices while visiting details, but always open a fresh app session on Active.
+const listView = {...defaultWorkOrderView};
+
+function optionsHtml(options, selected) {
+  return Object.entries(options).map(([value, label]) =>
+    `<option value="${esc(value)}"${value === selected ? ' selected' : ''}>${esc(label)}</option>`).join('');
+}
+function currentOrders() {
+  return selectWorkOrders(data.workorders, listView, {project, label: labelFor, bill});
+}
+function resultMarkup(orders) {
+  if (!orders.length) return empty(listView.filter === 'all' ? 'No work orders found.' : `No ${workOrderFilters[listView.filter].toLowerCase()} found.`);
+  const desktop = table(['Job', 'Customer / project', 'State', 'Entries', 'Estimated bill'], orders.map(w => `<tr><td>${titleButton(w)}${workOrderTechnicianIcons(w.entries,esc)}<div class="muted tiny">${esc((w.description || '').slice(0, 80))}</div></td><td>${esc(labelFor(w))}</td><td>${status(w.status)}</td><td>${w.entries.length}</td><td>${fmt(bill(w).total)}</td></tr>`));
+  const mobile = `<ul class="wo-mobile-list" aria-label="Work orders">${orders.map(mobileRow).join('')}</ul>`;
+  return `<div class="wo-desktop">${desktop}</div><div class="wo-mobile">${mobile}</div>`;
+}
+function countText(orders) {
+  return `${orders.length} of ${data.workorders.length} work orders`;
+}
+export function wireWorkOrders(root) {
+  const controls = root.querySelector('[data-wo-list-controls]');
+  if (!controls) return;
+  controls.addEventListener('change', event => {
+    const key = event.target.dataset.woListOption;
+    const options = key === 'filter' ? workOrderFilters : key === 'sort' ? workOrderSorts : key === 'direction' ? {asc: true, desc: true} : {};
+    if (!Object.hasOwn(options, event.target.value)) return;
+    listView[key] = event.target.value;
+    const orders = currentOrders();
+    root.querySelector('[data-wo-list-count]').textContent = countText(orders);
+    root.querySelector('[data-wo-list-results]').innerHTML = resultMarkup(orders);
+  });
+}
+
 export function workorders() {
   const actions=recordTools(true)+(can('workorder.create')?'<button class="primary" data-open="workorder">+ New Work Order</button>':'');
   const title=head('Work orders', 'Operations', 'Scope approval comes before job entries. Every entry stays linked to the work order.', actions?`<div class="gap workorders-list-actions">${actions}</div>`:'');
   if(managingRecords())return title+recordManager();
-  const orders = data.workorders;
-  const desktop = table(['Job', 'Customer / project', 'State', 'Entries', 'Estimated bill'], orders.map(w => `<tr><td>${titleButton(w)}${workOrderTechnicianIcons(w.entries,esc)}<div class="muted tiny">${esc((w.description || '').slice(0, 80))}</div></td><td>${esc(labelFor(w))}</td><td>${status(w.status)}</td><td>${w.entries.length}</td><td>${fmt(bill(w).total)}</td></tr>`));
-  const mobile = orders.length ? `<ul class="wo-mobile-list" aria-label="Work orders">${orders.map(mobileRow).join('')}</ul>` : empty('No records found');
-  return title
-    + `<section class="panel"><div class="wo-desktop">${desktop}</div><div class="wo-mobile">${mobile}</div></section>`;
+  const orders = currentOrders();
+  return title + `<section class="panel">
+    <div class="wo-list-toolbar" data-wo-list-controls>
+      <label>Status<select data-wo-list-option="filter">${optionsHtml(workOrderFilters,listView.filter)}</select></label>
+      <label>Sort by<select data-wo-list-option="sort">${optionsHtml(workOrderSorts,listView.sort)}</select></label>
+      <label>Order<select data-wo-list-option="direction">${optionsHtml({asc:'Ascending',desc:'Descending'},listView.direction)}</select></label>
+      <p class="muted tiny" role="status" data-wo-list-count>${countText(orders)}</p>
+    </div>
+    <div data-wo-list-results>${resultMarkup(orders)}</div>
+  </section>`;
 }

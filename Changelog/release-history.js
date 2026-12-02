@@ -3,6 +3,7 @@
 const section = (title, ...items) => ({title, items});
 const release = (version, title, summary, ...sections) => ({version, title, summary, sections});
 const releaseDates={
+ '0.10.25':'2026-12-02',
  '0.10.24':'2026-12-01',
  '0.10.23':'2026-12-01',
  '0.10.22':'2026-11-30','0.10.21':'2026-11-30','0.10.20':'2026-11-28','0.10.19':'2026-11-28','0.10.18':'2026-11-28','0.10.17':'2026-11-28','0.10.16':'2026-11-28','0.10.15':'2026-11-27','0.10.14':'2026-11-27',
@@ -84,6 +85,7 @@ Object.assign(releaseDates, {
 });
 // Owner time modeled from the release timeline; no previously reported total used.
 const developmentMinutes={
+ "0.10.25": 0,
  "0.10.24": 0,
  "0.10.23": 0,
  "0.10.22": 0,
@@ -179,6 +181,9 @@ const developmentMinutes={
  "Pilot": 185
 };
 export const releases = [
+ release('0.10.25','Work order sorting and filters','Open on released work orders in project and work order number order.',
+  section('Work Orders','Switch between All, Active, Invoiced and Closed / paid. Sort using the same controls on phones and desktop. Existing records and billing rules are unchanged.')),
+
  release('0.10.24','Cost-only hours on regular work orders','Import hours directly from Actions on a released work order.',
   section('Import Work Hours','The payroll-admin import no longer requires a special internal work order. Imported hours keep their internal cost and stay off client invoices, client labor summaries and printed work orders. The upload contains no sell price. Existing payroll and duplicate protections are unchanged.')),
 

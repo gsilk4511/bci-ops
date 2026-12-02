@@ -28,7 +28,7 @@ import { recordTools, recordManager, managingRecords, wireRecords, trashPage, wi
 import { dashboard } from './modules/overview.js';
 import { customers } from './modules/customers.js';
 import { projectsHub } from './modules/projects.js';
-import { workorders } from './modules/work-orders.js';
+import { wireWorkOrders, workorders } from './modules/work-orders.js';
 import { warehouse, warehouseName } from './modules/warehouse.js';
 import {partCategory,partColor,partMeta,partSearch,photoThumbnail} from './modules/catalog-photos.js';
 import {materialBrand,materialFacets,materialHasIdentity,materialSignals,materialUnitLabel,rankMaterials} from './modules/material-picker.js';
@@ -670,6 +670,7 @@ function render(){
   const journal=$('#app').querySelector('[data-field-journal]');
   if(journal)wireFieldJournal(journal);
  }
+ if(view==='workorders'&&allowed&&!selectedWO)wireWorkOrders($('#app'));
  if(view==='catalog'&&allowed)wirePricingPage($('#app'));
  if(view==='trash'&&me?.role==='admin')wireTrash();
  if(view==='changelog'&&allowed)wireChangelog($('#app').querySelector('[data-changelog]'));

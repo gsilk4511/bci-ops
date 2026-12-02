@@ -1,3 +1,7 @@
+# 0.10.25 — Sort and filter work orders
+
+- Work Orders opens on Active (released only) and sorts by project number, then numeric work order sequence. All, Invoiced, and Closed / paid filters and configurable sorting are shared by desktop and mobile. No changes to stored records or billing rules.
+
 # 0.10.24 — Cost-only import on regular work orders
 
 - Import Work Hours now works from Actions on released, open work orders without creating a separate internal record. Imported labor contributes only internal cost and stays off client documents. Existing payroll locks and duplicate protection are unchanged.
