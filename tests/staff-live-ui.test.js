@@ -27,6 +27,7 @@ test('My Time shows the five-week grid and refreshes the current session without
   './mail-intake.js':{emailIntakePanel:()=>''},
   './spend-clock.js':{marketFeedCard:()=>'<aside>Market Signals</aside>'},
   './staff-pay-period.js':{staffPayPeriodPanel:()=>'<h2>My pay period</h2>'},
+  './profile-studio-layout.js':{profileLayoutMarkup:()=>null,profileStudioMenu:()=>''},
   './staff-workspace-theme.js':{staffWorkspaceTheme:(_style,content)=>content}
  };
  const screen=new vm.SourceTextModule(readFileSync(new URL('../public/modules/staff.js',import.meta.url),'utf8'),{context});

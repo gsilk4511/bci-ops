@@ -1,7 +1,9 @@
-import {projectAbbreviation} from '../public/modules/work-order-label.js';
+import {projectAbbreviation,normalizeWorkOrderTag} from '../public/modules/work-order-label.js';
 import { createHash, randomUUID } from 'node:crypto';
 import {stockMovement} from './work-entry.js';
 import {reconcileStock} from './stock-demand.js';
+import {internalOrder,internalProject} from './project-workflow.js';
+import {clientPricingChoices} from './pricing.js';
 
 // This registry is the only mapping from public record names to stored collections.
 // User-provided table names never become SQL identifiers or arbitrary object paths.
@@ -24,6 +26,55 @@ function collection(state,kind,parentId){
  return state[name]??=[];
 }
 const recordLabel=record=>record.name||record.title||record.location||record.id;
+
+const projectOrderTitle=(project,n)=>`${project.number||project.name} · Work Order ${n}`;
+function orderSequence(order,project){
+ if(Number.isSafeInteger(order.workorderNumber)&&order.workorderNumber>0)return order.workorderNumber;
+ const prefix=projectOrderTitle(project,'');
+ const suffix=order.title?.startsWith(prefix)?order.title.slice(prefix.length):'';
+ const n=/^[1-9][0-9]*$/.test(suffix)?Number(suffix):0;
+ return Number.isSafeInteger(n)?n:0;
+}
+function orderHighWater(state,project){
+ const active=state.workorders.filter(row=>row.projectId===project.id);
+ const archived=(state.trash||[]).filter(item=>item.kind==='workorder'&&item.record.projectId===project.id).map(item=>item.record);
+ const high=Number.isSafeInteger(project.workOrderSequence)&&project.workOrderSequence>0?project.workOrderSequence:0;
+ return [...active,...archived].reduce((n,row)=>Math.max(n,orderSequence(row,project)),Math.max(high,active.length+archived.length));
+}
+export function nextWorkOrderNumber(state,project){
+ const n=orderHighWater(state,project)+1;
+ if(!Number.isSafeInteger(n))throw Error('This project cannot allocate another work order number.');
+ return n;
+}
+
+function invoiceHasOrder(state,id){
+ return (state.projectInvoices||[]).some(invoice=>invoice.orders?.some(row=>row.id===id||row.workorderId===id));
+}
+function draftHasOrder(state,id){
+ return (state.projectInvoiceDrafts||[]).some(draft=>(draft.workorderIds||draft.options?.workorderIds||[]).includes(id));
+}
+function hasEstimateLink(state,order){
+ return !!(order.estimateSource||order.estimateId||(state.estimates||[]).some(estimate=>estimate.workorderId===order.id||estimate.workorderIds?.includes(order.id)));
+}
+function planWorkOrderMove(state,order,data){
+ const source=state.projects.find(p=>p.id===order.projectId);
+ const target=state.projects.find(p=>p.id===data.projectId);
+ const client=state.customers.find(c=>c.id===target?.customerId);
+ if(!source||!target||!client||data.customerId!==client.id)throw Error('Choose a project that belongs to the selected billing client.');
+ if(target.closedAt)throw Error('Choose an open destination project.');
+ if(order.status!=='awaiting-signoff'||order.approvedAt||order.approval||order.entries?.length||order.changes?.length||order.receipts?.length||
+    order.closeoutHistory?.length||order.entryHistory?.length||order.requiredForFinalBilling||hasEstimateLink(state,order)||
+    (state.tickets||[]).some(row=>row.workorderId===order.id)||(state.activeClocks||[]).some(row=>row.workorderId===order.id)||
+    (state.movements||[]).some(row=>row.workorderId===order.id||row.sourceWorkorderId===order.id)||
+    (state.purchases||[]).some(row=>row.workorderId===order.id||row.sourceWorkorderId===order.id)||
+    (state.materialDrafts||[]).some(row=>row.workorderId===order.id)||
+    (state.calendarWorkspace?.orders||[]).some(row=>row.id===order.id&&(row.due||row.crew?.length||row.visits?.length)))
+  throw Error('Only a draft without signoff, entries, or linked work history can move. Clear bookings or running timers before moving a draft.');
+ if(internalOrder(state,order)!==internalProject(state,target))throw Error('A work order cannot move between internal work and client billing.');
+ if(order.pricingProfileId&&!clientPricingChoices(state,client).some(p=>p.id===order.pricingProfileId))
+  throw Error('The current pricing profile is not available to that client. Remove the order’s pricing override before moving it.');
+ return {source,target,oldSequence:orderHighWater(state,source),number:nextWorkOrderNumber(state,target)};
+}
 
 function deletionPlans(state,ids){
  if(!Array.isArray(ids)||!ids.length||ids.length>100||new Set(ids).size!==ids.length)throw Error('Select 1–100 unique work orders');
@@ -214,14 +265,46 @@ export function handleRecordAction(state,action,data,actor){
   patch.po=String(data.po||'').trim().slice(0,80);
  }else if(kind==='workorder'){
   if(actor?.role!=='admin')throw Error('Administrator access is required to edit the work order.');
-  if(record.invoice||['invoiced','paid'].includes(record.status)||(state.projectInvoices||[]).some(invoice=>invoice.orders?.some(row=>row.id===record.id||row.workorderId===record.id)))
-   throw Error('An invoice already contains this work order; use the invoice correction process.');
-  if(record.closeout)throw Error('Undo the work-order closeout before editing its details.');
-  patch.title=requiredText(data.title,'Work order title');
-  if(Object.hasOwn(data,'description')&&data.description!==record.description){
-   if(record.approval||record.approvedAt||record.entries.length)throw Error('Approved scope must be changed through a change order.');
-   patch.description=requiredText(data.description,'Scope',1500);
+  const tagChange=Object.hasOwn(data,'tag');
+  const detailsChange=['title','description','projectId','customerId'].some(key=>Object.hasOwn(data,key));
+  if(tagChange){
+   if(typeof data.tag!=='string')throw Error('Enter a work order tag as text.');
+   if(data.expectedTag!==(record.tag||''))throw Error('This tag changed. Refresh before editing.');
+   patch.tag=normalizeWorkOrderTag(data.tag);
   }
+  if(detailsChange){
+   if(record.invoice||record.billingHidden||['invoiced','paid'].includes(record.status)||invoiceHasOrder(state,record.id))
+    throw Error('An invoice already contains this work order; use the invoice correction process.');
+   if(draftHasOrder(state,record.id))throw Error('Discard the prepared BCI invoice before editing these work order details.');
+   if(record.closeout||record.status==='closed')throw Error('Undo the work-order closeout before editing its details.');
+   if(Object.hasOwn(data,'title'))patch.title=requiredText(data.title,'Work order name');
+   if(Object.hasOwn(data,'description')&&data.description!==record.description){
+    if(record.approval||record.approvedAt||record.entries?.length||hasEstimateLink(state,record))throw Error('Approved scope must be changed through a change order.');
+    patch.description=requiredText(data.description,'Scope',2000);
+   }
+  }
+  let move;
+  if(Object.hasOwn(data,'projectId')&&data.projectId!==record.projectId){
+   move=planWorkOrderMove(state,record,data);
+   patch.projectId=move.target.id;
+   patch.workorderNumber=move.number;
+   if(!Object.hasOwn(data,'title')&&record.title===projectOrderTitle(move.source,orderSequence(record,move.source)))patch.title=projectOrderTitle(move.target,move.number);
+  }else if(Object.hasOwn(data,'customerId')){
+   const source=state.projects.find(p=>p.id===record.projectId);
+   if(!source||data.customerId!==source.customerId)throw Error('Choose a project that belongs to the selected billing client.');
+  }
+  if(!move&&patch.title!==undefined&&!record.workorderNumber){
+   const source=state.projects.find(p=>p.id===record.projectId);
+   const n=source?orderSequence(record,source):0;
+   if(n)patch.workorderNumber=n;
+  }
+  if(!Object.keys(patch).length)return record;
+  const before=Object.fromEntries(Object.keys(patch).map(key=>[key,record[key]??null]));
+  if(move)move.source.workOrderSequence=move.oldSequence;
+  Object.assign(record,patch,{updatedAt:new Date().toISOString()});
+  if(tagChange&&!patch.tag)delete record.tag;
+  audit(state,actor,action,JSON.stringify({id:record.id,before,after:patch}));
+  return record;
  }else throw Error('Use the module-specific editing form for this record');
  const before=structuredClone(record);
  Object.assign(record,patch,{updatedAt:new Date().toISOString()});

@@ -9,6 +9,7 @@ import {fileURLToPath} from 'node:url';
 import {setTimeout as sleep} from 'node:timers/promises';
 import {applyAction,seed} from '../Models/lib.js';
 import {officeHandoffRevision} from '../public/modules/invoice-office-readiness.js';
+import {visibleState} from '../Models/visibility.js';
 import {deposits} from '../Models/project-workflow.js';
 import {recordPrincipal,scopeState,authorizeRecordAction} from '../Models/record-scope.js';
 
@@ -41,6 +42,19 @@ test('prepare reserves only the packet; recheck and record one QuickBooks number
  assert.equal(first.invoice.groupId,second.invoice.groupId);
  assert.equal(deposits(p).remaining,10);
  assert.equal(state.projectInvoiceDrafts.length,0);
+});
+test('only a confirmed handoff stages a packet and a pending resend preserves its prior acceptance',()=>{
+ const {state,options}=setup();
+ applyAction(state,'invoice.prepare',options,actor);
+ const draft=state.projectInvoiceDrafts[0];
+ const grants=['invoice.group','finance.view','invoices.view','workorders.view'];
+ const staged=permissions=>visibleState(state,'admin',permissions).workorders.filter(w=>w.invoiceStaged).map(w=>w.id);
+ draft.handoff={status:'uncertain'};
+ assert.deepEqual(staged(grants),[]);
+ draft.handoff={status:'sending',previousAccepted:{acceptedAt:'2026-12-03T01:00:00Z'}};
+ assert.deepEqual(staged(grants).sort(),options.workorderIds.slice().sort());
+ assert.deepEqual(staged(['workorders.view']),[]);
+ assert.ok(state.workorders.every(w=>!Object.hasOwn(w,'invoiceStaged')));
 });
 test('scoped users cannot see or use another office packet or stale work order totals',()=>{
  const {state,first,options}=setup();
@@ -96,6 +110,8 @@ for(const provider of ['smtp','microsoft365'])test(provider+': HTTP handoff send
   const act=(action,data)=>post('/api/action',{action,data});
   let r=await act('invoice.prepare',options);assert.equal(r.status,200,await r.clone().text());
   const {id,reference}=(await r.json()).result;
+  const stateRows=async()=> (await fetch(base+'/api/state').then(r=>r.json())).workorders;
+  assert.ok((await stateRows()).every(w=>!w.invoiceStaged),'Preparing a packet does not stage it');
   const previews=[];
   for(const selected of ['invoice',first.id,second.id]){
    r=await fetch(base+'/api/invoice-packet?id='+id+'&file='+encodeURIComponent(selected));
@@ -121,6 +137,7 @@ for(const provider of ['smtp','microsoft365'])test(provider+': HTTP handoff send
    const rejected=await post('/api/invoice-office-email',payload);
    assert.equal(rejected.status,429,await rejected.clone().text());
    assert.equal(JSON.parse(await readFile(file,'utf8')).projectInvoiceDrafts[0].handoff,undefined);
+   assert.ok((await stateRows()).every(w=>!w.invoiceStaged),'A rejected handoff does not stage work');
   }
   r=await post('/api/invoice-office-email',payload);assert.equal(r.status,200,await r.clone().text());
   assert.equal((await post('/api/invoice-office-email',payload)).status,409);
@@ -134,6 +151,9 @@ for(const provider of ['smtp','microsoft365'])test(provider+': HTTP handoff send
   assert.deepEqual(record.files,previews,'Office handoff sends the exact PDFs available to review and print');
   let stored=JSON.parse(await readFile(file,'utf8'));
   assert.ok(stored.workorders.every(w=>!w.invoice));assert.equal(stored.projectInvoiceDrafts[0].handoff.status,'accepted');
+  const affected=(await stateRows()).filter(w=>[first.id,second.id].includes(w.id));
+  assert.equal(affected.length,2);
+  assert.ok(affected.every(w=>w.invoiceStaged&&!w.invoice&&w.status==='reviewed'));
   const prior=stored.projectInvoiceDrafts[0].handoff;
   const resend={id,confirmation:'RESEND',previousHandoff:officeHandoffRevision(prior)};
   assert.equal((await post('/api/invoice-office-email',{...resend,previousHandoff:'stale'})).status,409);
@@ -156,6 +176,7 @@ for(const provider of ['smtp','microsoft365'])test(provider+': HTTP handoff send
   stored=JSON.parse(await readFile(file,'utf8'));
   assert.deepEqual([first,second].map(order=>[order.id,stored.workorders.find(w=>w.id===order.id).invoice.number]),[[first.id,'QB-123'],[second.id,'QB-123']]);
   assert.equal(stored.projectInvoices[0].officeHandoff.status,'accepted');
+  assert.ok((await stateRows()).every(w=>!w.invoiceStaged));
   assert.equal((await post('/api/invoice-office-email',{...resend,previousHandoff:newest.attemptId})).status,404);
  }finally{p.kill();await rm(dir,{recursive:true,force:true});}
 });

@@ -2,6 +2,7 @@
 export const workOrderFilters = Object.freeze({
   active: 'Active work orders',
   all: 'All work orders',
+  staged: 'Invoice Staged',
   invoiced: 'Invoiced work orders',
   closed: 'Closed / paid work orders',
 });
@@ -22,7 +23,24 @@ const hasOption = (options, key) => Object.hasOwn(options, key);
 export function workOrderBucket(order) {
   if (['closed', 'paid'].includes(order.status) || order.invoice?.status === 'paid' || order.invoice?.paidAt) return 'closed';
   if (order.status === 'invoiced' || order.invoice?.number) return 'invoiced';
+  if (order.invoiceStaged===true) return 'staged';
   return order.status === 'released' && !order.closeout ? 'active' : null;
+}
+const workOrderStates=Object.freeze({
+ 'awaiting-signoff':'Awaiting Signoff',released:'Released','corrections-requested':'Corrections Requested',
+ 'ready-for-review':'Ready for Review',reviewed:'Reviewed','invoice-staged':'Invoice Staged',
+ invoiced:'Invoiced',paid:'Paid',closed:'Closed',unknown:'Unknown'
+});
+export function workOrderState(order){
+ const bucket=workOrderBucket(order);
+ const key=bucket==='staged'?'invoice-staged':bucket==='invoiced'?'invoiced':
+  bucket==='closed'&&(order.status==='paid'||order.invoice?.status==='paid'||order.invoice?.paidAt)?'paid':
+  order.status==='released'&&order.correctionRequest?'corrections-requested':order.status;
+ return Object.hasOwn(workOrderStates,key)?key:'unknown';
+}
+export function workOrderStatusBadge(order,mobile=false){
+ const state=workOrderState(order), label=workOrderStates[state];
+ return `<span class="${mobile?'wo-mobile-state ':''}wo-status wo-status-${state}" title="${label}">${label}</span>`;
 }
 function sequence(order) {
   const value = order.workorderNumber ?? String(order.title ?? '').match(/(?:\bWork Order\s+|\bWO)(\d+)\s*$/i)?.[1];
@@ -44,7 +62,7 @@ export function selectWorkOrders(orders, options = {}, lookups = {}) {
         sort === 'created' ? time(order.createdAt) :
         sort === 'customer' ? lookups.label?.(order) :
         sort === 'entries' ? order.entries?.length || 0 :
-        sort === 'bill' ? lookups.bill?.(order)?.total || 0 : order.status,
+        sort === 'bill' ? lookups.bill?.(order)?.total || 0 : workOrderState(order),
     }));
   return rows.sort((a, b) => {
     if (sort !== 'project') {

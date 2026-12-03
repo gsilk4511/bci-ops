@@ -1,3 +1,4 @@
+import {profileLayoutMarkup,profileStudioMenu} from './profile-studio-layout.js';
 import {emailIntakePanel} from './mail-intake.js';
 import {can, data, esc, f, head, me, modal, practiceMode, render, send, show, table, today} from '../app.js';
 
@@ -36,32 +37,41 @@ function weeklyTimePanel(summary,admin,subject){
  </section>`;
 }
 let refreshing=false, contributionOwner=null, contributionMode='accrual';
+function liveMetricNodes(target){
+ return target.dataset.profileGrid==='true'?[...target.parentElement.querySelectorAll('[data-profile-metric]')]:[target];
+}
 function renderLiveMetrics(target,staff,focusMode){
- target.innerHTML=staffLiveContent(staff);
- if(focusMode)target.querySelector?.(`[data-staff-action="contribution-mode"][data-staff-id="${focusMode}"]`)?.focus({preventScroll:true});
+ for(const node of liveMetricNodes(target)){
+  node.innerHTML=node.dataset.profileMetric?staffMetricContent(staff,node.dataset.profileMetric):staffLiveContent(staff);
+  if(focusMode)node.querySelector?.(`[data-staff-action="contribution-mode"][data-staff-id="${focusMode}"]`)?.focus({preventScroll:true});
+ }
 }
 async function refreshStaffMetrics(){
  const target=document.querySelector('#staffLiveMetrics'), staff=target&&data?.staff;
- if(document.hidden||refreshing||!staff||!can('staff.view')||target.dataset.practice==='true'||target.querySelector?.('.bci-contribution-help[open]')?.open)return;
+ if(document.hidden||refreshing||!staff||!can('staff.view')||target.dataset.practice==='true'||liveMetricNodes(target).some(node=>node.querySelector?.('.bci-contribution-help[open]')?.open))return;
  refreshing=true;
  try{
   const response=await fetch('/api/staff-summary',{cache:'no-store'});
   if(data?.staff!==staff||!target.isConnected)return;
-  if(response.status===401||response.status===403){target.replaceChildren();return;}
+  if(response.status===401||response.status===403){liveMetricNodes(target).forEach(node=>node.replaceChildren());return;}
   if(!response.ok)return;
   const next=await response.json();
-  if(data?.staff!==staff||!target.isConnected||target.querySelector?.('.bci-contribution-help[open]')?.open||next.email!==staff.profile.email||!next.weeklyTime)return;
+  if(data?.staff!==staff||!target.isConnected||liveMetricNodes(target).some(node=>node.querySelector?.('.bci-contribution-help[open]')?.open)||next.email!==staff.profile.email||!next.weeklyTime)return;
   if(JSON.stringify([staff.contribution,staff.weeklyTime])===JSON.stringify([next.contribution,next.weeklyTime]))return;
   Object.assign(staff,{contribution:next.contribution,weeklyTime:next.weeklyTime});
   const focused=document.activeElement;
-  renderLiveMetrics(target,staff,focused?.dataset.staffAction==='contribution-mode'&&target.contains?.(focused)?focused.dataset.staffId:null);
+  renderLiveMetrics(target,staff,focused?.dataset.staffAction==='contribution-mode'&&liveMetricNodes(target).some(node=>node.contains?.(focused))?focused.dataset.staffId:null);
  }catch{/* A connection failure should not discard the last loaded summary. */}
  finally{refreshing=false;}
 }
-function staffLiveContent(staff){
+function staffMetricContent(staff,id){
  const owner=staff.profile.email+'|'+practiceMode;
  if(owner!==contributionOwner){contributionOwner=owner;contributionMode='accrual';}
- return contributionPanel(staff.contribution,staff.projects||[],contributionMode)+weeklyTimePanel(staff.weeklyTime,Array.isArray(staff.staffProfiles)&&can('staff.manage'));
+ return id==='contribution'?contributionPanel(staff.contribution,staff.projects||[],contributionMode):
+  weeklyTimePanel(staff.weeklyTime,Array.isArray(staff.staffProfiles)&&can('staff.manage'));
+}
+function staffLiveContent(staff){
+ return staffMetricContent(staff,'contribution')+staffMetricContent(staff,'weekly');
 }
 document.addEventListener('visibilitychange',refreshStaffMetrics);
 if(typeof setInterval==='function')setInterval(refreshStaffMetrics,30000);
@@ -137,35 +147,42 @@ export function staffPage() {
  const rateYear=contributionYear(staff);
  const totals=Object.fromEntries(Object.keys(categories).map(type=>[type,[...entries,...leave.filter(row=>row.status==='Approved')].filter(e=>e.type===type).reduce((sum,e)=>sum+e.quantity,0)]));
  const heading=head('My Time & Profile','Staff','Review your work orders, record leave or shop time, or start a new internal task.',
-  (can('staff.leave')?action('leave','+ Add Time Off or Shop Time'):'')+(staff.internalAvailable&&can('staff.internal')?action('internal','+ New Internal Work Order'):''));
- const content=`<section class="panel"><h2>My profile</h2>
+  '<div class="gap bci-profile-actions">'+(can('staff.leave')?action('leave','+ Add Time Off or Shop Time'):'')+profileStudioMenu()+(staff.internalAvailable&&can('staff.internal')?action('internal','+ New Internal Work Order'):'')+'</div>');
+ const cards={};
+ cards.profile=`<section class="panel"><h2>My profile</h2>
    ${profileCard(profile)}
    <p class="bci-staff-private"><strong>Only visible to you and authorized admins:</strong> ${esc(profile.contactEmail||'')} · Pay scale: ${esc(profile.payScale||'Not set')} · Vacation: ${number(profile.vacationHours)} h · Sick: ${number(profile.sickHours)} h</p>
-   ${can('staff.profile')?action('profile','Open Profile Studio'):''}</section>`
-  +(practiceMode?'':emailIntakePanel())
-  +(can('businessManager.view')?businessManagerPanel(staff.businessManager,can('businessManager.manage')):'')
-  +`<section class="panel"><h2>My work orders &amp; projects</h2>
+   </section>`;
+ cards.intake=practiceMode?'':emailIntakePanel();
+ cards.manager=can('businessManager.view')?businessManagerPanel(staff.businessManager,can('businessManager.manage')):'';
+ cards.projects=`<section class="panel"><h2>My work orders &amp; projects</h2>
    <div class="bci-staff-totals">
     <div><strong>${number(staff.overview?.workorders)}</strong><span>Work orders</span></div>
     <div><strong>${number(staff.overview?.projects)}</strong><span>Projects</span></div>
    </div>
    ${table(['Project','Work orders','Logged hours'],(staff.projects||[]).map(row=>`<tr><td>${row.id&&can('projects.view')?`<button type="button" class="rowlink" data-staff-action="project" data-staff-id="${esc(row.id)}">${esc(row.name)}</button>`:esc(row.name)}</td><td>${number(row.workorders)}</td><td>${number(row.hours)}</td></tr>`))}
-   </section>`
-  +`<div id="staffLiveMetrics" data-practice="${practiceMode?'true':'false'}">${staffLiveContent(staff)}</div>`
-  +staffPayPeriodPanel()
-  +`   <details class="panel"><summary>All time by date, including project-only time</summary><form id="myTimeFilter" class="filters">
+   </section>`;
+ cards.payPeriod=staffPayPeriodPanel();
+ cards.history=`<details class="panel"><summary>All time by date, including project-only time</summary><form id="myTimeFilter" class="filters">
     ${f('start','Week or pay period start',{type:'date',value:firstDay})}
     ${f('end','Week or pay period end',{type:'date',value:lastDay})}
     <button class="secondary">Filter</button></form>
     <p>${Object.entries(totals).map(([type,hours])=>esc(categories[type])+' '+number(hours)+' h').join(' · ')}</p>
-    ${table(['Date','Category','Hours','Work order','Project','Notes','Status'],entries.map(row=>`<tr><td>${esc(row.date)}</td><td>${esc(categories[row.type])}</td><td>${number(row.quantity)}</td><td>${timeLink(row)}</td><td>${esc(row.project||'')}</td><td>${esc(row.note)}</td><td>${esc(row.status)}</td></tr>`))}</details>
-   <section class="panel"><h2>Time off</h2>${table(['Date','Category','Hours','Status'],leave.map(row=>`<tr><td>${esc(row.date)}</td><td>${esc(categories[row.type])}</td><td>${number(row.quantity)}</td><td>${esc(row.status)}</td></tr>`))}</section>`
-  +`<section class="panel"><h2>Team directory</h2><p>Expand a coworker’s card, then select their photo to open their profile.</p>
-   ${staff.directory?.length?`<div class="bci-staff-directory">${staff.directory.map(peer=>directoryProfile(peer,!practiceMode&&openDirectoryCards.has(peer.id))).join('')}</div>`:'<p>No other team profiles are available.</p>'}</section>`
-  +(admin?`<section class="panel"><h2>Staff profiles</h2>${table(['Employee','Sign-in','Pay scale','Vacation','Sick',rateYear+' profit share',''],staff.staffProfiles.map(row=>`<tr><td>${esc(row.name)}</td><td>${esc(row.email)}</td><td>${staffPayScaleCell(row)}</td><td>${number(row.vacationHours)} h</td><td>${number(row.sickHours)} h</td><td>${esc(rateLabel(row,rateYear))}</td><td>${can('staff.manage')?action('manage','Edit staff profile',row.email):''}</td></tr>`))}</section>
-   <section class="panel"><h2>Pending time off</h2>${table(['Employee','Date','Category','Hours',''],staff.requests.map(row=>`<tr><td>${esc(staff.staffProfiles.find(member=>member.email===row.email)?.name||row.email)}</td><td>${esc(row.date)}</td><td>${esc(categories[row.type])}</td><td>${number(row.quantity)}</td><td>${can('staff.leaveReview')?action('review','Review',row.id):''}</td></tr>`))}</section>`:'');
+    ${table(['Date','Category','Hours','Work order','Project','Notes','Status'],entries.map(row=>`<tr><td>${esc(row.date)}</td><td>${esc(categories[row.type])}</td><td>${number(row.quantity)}</td><td>${timeLink(row)}</td><td>${esc(row.project||'')}</td><td>${esc(row.note)}</td><td>${esc(row.status)}</td></tr>`))}</details>`;
+ cards.leave=`<section class="panel"><h2>Time off</h2>${table(['Date','Category','Hours','Status'],leave.map(row=>`<tr><td>${esc(row.date)}</td><td>${esc(categories[row.type])}</td><td>${number(row.quantity)}</td><td>${esc(row.status)}</td></tr>`))}</section>`;
+ cards.directory=`<section class="panel"><h2>Team directory</h2><p>Expand a coworker’s card, then select their photo to open their profile.</p>
+   ${staff.directory?.length?`<div class="bci-staff-directory">${staff.directory.map(peer=>directoryProfile(peer,!practiceMode&&openDirectoryCards.has(peer.id))).join('')}</div>`:'<p>No other team profiles are available.</p>'}</section>`;
+ cards.teamProfiles=admin?`<section class="panel"><h2>Staff profiles</h2>${table(['Employee','Sign-in','Pay scale','Vacation','Sick',rateYear+' profit share',''],staff.staffProfiles.map(row=>`<tr><td>${esc(row.name)}</td><td>${esc(row.email)}</td><td>${staffPayScaleCell(row)}</td><td>${number(row.vacationHours)} h</td><td>${number(row.sickHours)} h</td><td>${esc(rateLabel(row,rateYear))}</td><td>${can('staff.manage')?action('manage','Edit staff profile',row.email):''}</td></tr>`))}</section>`:'';
+ cards.requests=admin?`<section class="panel"><h2>Pending time off</h2>${table(['Employee','Date','Category','Hours',''],staff.requests.map(row=>`<tr><td>${esc(staff.staffProfiles.find(member=>member.email===row.email)?.name||row.email)}</td><td>${esc(row.date)}</td><td>${esc(categories[row.type])}</td><td>${number(row.quantity)}</td><td>${can('staff.leaveReview')?action('review','Review',row.id):''}</td></tr>`))}</section>`:'';
  const marketFeed=!practiceMode&&me?.permissionTestAvailable&&me.role==='admin';
  const sidebar=practiceMode?'':marketFeed?'<aside class="bci-staff-sidebar">'+profileWeatherCard()+marketFeedCard()+'</aside>':profileWeatherCard();
+ const live=Object.fromEntries(['contribution','weekly'].map(id=>[id,staffMetricContent(staff,id)]));
+ const custom=profileLayoutMarkup({...cards,feeds:sidebar,...Object.fromEntries(Object.entries(live).map(([id,html])=>
+  [id,html?`<div data-profile-metric="${id}">${html}</div>`:'' ]))});
+ if(custom!==null)return staffWorkspaceTheme(profile.style,heading+'<div class="bci-profile-custom"><span id="staffLiveMetrics" data-profile-grid="true" hidden></span>'+custom+'</div>');
+ const content=cards.profile+cards.intake+cards.manager+cards.projects+
+  `<div id="staffLiveMetrics" data-practice="${practiceMode?'true':'false'}">${live.contribution+live.weekly}</div>`+
+  cards.payPeriod+cards.history+cards.leave+cards.directory+cards.teamProfiles+cards.requests;
  return staffWorkspaceTheme(profile.style,heading+`<div class="bci-staff-columns${practiceMode?'':' has-weather'}">${sidebar}<div class="bci-staff-primary">${content}</div></div>`);
 }
 function staffPayScaleCell(row){
@@ -218,7 +235,7 @@ document.addEventListener('click',event=>{
    if(directoryState?.summary?.contribution?.cash&&button.closest('#staffDirectoryDetail')&&['accrual','cash'].includes(id)){
     directoryState.mode=id;render();document.querySelector(`#staffDirectoryDetail [data-staff-action="contribution-mode"][data-staff-id="${id}"]`)?.focus({preventScroll:true});break;
    }
-   const target=button.closest('#staffLiveMetrics');
+   const target=button.closest('#staffLiveMetrics')||(button.closest('[data-profile-metric]')?document.querySelector('#staffLiveMetrics'):null);
    if(target&&staff.contribution?.cash&&['accrual','cash'].includes(id)){
     contributionMode=id;renderLiveMetrics(target,staff,id);
    }

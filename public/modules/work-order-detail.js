@@ -1,3 +1,4 @@
+import {workOrderStatusBadge} from './work-order-list-view.js';
 import {officeEmailLabel} from './invoice-office-readiness.js';
 import {workOrderLabel,taggedWorkOrderLabel} from './work-order-label.js';
 import {entryCharge,isTripCharge} from './work-entry-charge.js';
@@ -157,7 +158,7 @@ export function detail(w){
   <div class="detail-title">${esc(label)}</div>
   ${baseLabel!==w.title&&w.title!==p?.number+' · Work Order '+w.workorderNumber?`<div class="muted tiny">${esc(w.title)}</div>`:''}
   <div class="muted">${esc(billingName(c))} • ${esc(projectLabel(p))} • ${esc(p?.site)}</div>
- </div><div class="gap">${status(w.status)}${scheduleButton('workorder',w.id)}<div class="workorder-menu-group">${billingMenu(w)}${orderActions(w)}</div></div></div>
+ </div><div class="gap">${workOrderStatusBadge(w)}${scheduleButton('workorder',w.id)}<div class="workorder-menu-group">${billingMenu(w)}${orderActions(w)}</div></div></div>
  <div class="brandline"></div>
  ${w.correctionRequest?'<div class="notice">Corrections requested · '+esc(w.correctionRequest.note)+'</div>':''}
  <div class="two-panel work-order-detail-columns">

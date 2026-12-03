@@ -3,6 +3,9 @@
 const section = (title, ...items) => ({title, items});
 const release = (version, title, summary, ...sections) => ({version, title, summary, sections});
 const releaseDates={
+ '0.10.40':'2026-12-03',
+ '0.10.39':'2026-12-03',
+ '0.10.38':'2026-12-03',
  '0.10.37':'2026-12-02',
  '0.10.36':'2026-12-02',
  '0.10.35':'2026-12-02',
@@ -97,6 +100,9 @@ Object.assign(releaseDates, {
 });
 // Owner time modeled from the release timeline; no previously reported total used.
 const developmentMinutes={
+ "0.10.40": 0,
+ "0.10.39": 0,
+ "0.10.38": 0,
  "0.10.37": 0,
  "0.10.36": 0,
  "0.10.35": 0,
@@ -205,6 +211,13 @@ const developmentMinutes={
  "Pilot": 185
 };
 export const releases = [
+ release('0.10.40','Profile Studio saved views','Make space for feeds by moving and resizing cards in My Time & Profile.',
+  section('Profile Studio','Open Profile Studio sits beside Add Time Off or Shop Time.','Switch between Default and up to eight named views.','Drag and resize cards, or use the arrow and size controls. Phone views stack without changing the saved desktop layout.')),
+ release('0.10.39','Manage Records work order editor','Edit a work order’s client, project, name, tag and scope from one form.',
+  section('Work Orders','An eligible draft can move to an open project and receives the next work order number there.','Signed scope and linked history stay protected. The optional tag remains editable after billing.'),
+  section('Status','Invoice Staged marks work orders included in an office email accepted for sending and has its own filter.','Desktop and mobile use distinct labeled colors for work order states.')),
+ release('0.10.38','Manage Records work order names','Match the work order names shown on the main list.',
+  section('Work Orders','Manage Records shows the project abbreviation, work order number and any optional work order tag.','Search accepts the current label and the saved work order title.')),
  release('0.10.37','Work order tags','Add a short optional label beside the work order number.',
   section('Work Orders','Suggest Audio, Access Control, Security, Cameras and Relabel, or enter your own.','Admins can edit or clear a tag without reopening an order.','Project tags, order numbers, approved scope and customer documents stay unchanged.')),
  release('0.10.36','Office email checklist and Profile intake','Retire the Service Desk workspace and make office email status visible on work orders.',

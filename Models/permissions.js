@@ -238,6 +238,7 @@ export function effectiveAccess(state,user,role) {
 export function effectivePermissions(state,user,role){return effectiveAccess(state,user,role).permissions;}
 
 const aliases={
+ 'staff.profileViews':'staff.profile',
  'project.schedule':'project.update','workorder.schedule':'workorder.update',
  'workorder.undoCloseout':'workorder.return',
  'invoice.prepare':'invoice.group','invoice.link':'invoice.group','invoice.discard':'invoice.group',

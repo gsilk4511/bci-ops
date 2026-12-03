@@ -15,6 +15,7 @@ export function visibleState(current,role,permissions) {
  const has=key=>permissions.includes(key);
  delete state.tickets;
  delete state.dashboardLayouts;
+ delete state.profileViews;
  delete state.calendarWorkspace;
  delete state.materialDrafts;
  delete state.workorderReceiptData;
@@ -126,6 +127,14 @@ export function visibleState(current,role,permissions) {
  delete state.staffProfiles;delete state.staffLeave;delete state.businessManager;delete state.technicianJobCosts;
  delete state.payrollOther;delete state.activeClocks;delete state.clockDefaults;
  if(!has('finance.view')||!has('invoices.view'))delete state.projectInvoices;
+ // Take the flag from the scoped packet and never change the workflow's saved status.
+ const maySeeOfficePackets=['finance.view','invoices.view','invoice.group','workorders.view'].every(has);
+ const staged=new Set(maySeeOfficePackets?(state.projectInvoiceDrafts||[]).flatMap(draft=>
+  draft.handoff?.status==='accepted'||draft.handoff?.previousAccepted?.acceptedAt?draft.options?.workorderIds||[]:[]):[]);
+ for(const order of state.workorders){
+  delete order.invoiceStaged;
+  if(!order.invoice&&!order.billingHidden&&staged.has(order.id))order.invoiceStaged=true;
+ }
  if(!has('finance.view')||!has('invoices.view')||!has('invoice.group')||!has('workorders.view'))delete state.projectInvoiceDrafts;
  else state.projectInvoiceDrafts=(state.projectInvoiceDrafts||[]).map(({id,reference,projectId,createdAt,snapshot,options,handoff})=>
   ({id,reference,projectId,createdAt,snapshot,workorderIds:options.workorderIds,handoff}));

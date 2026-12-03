@@ -38,6 +38,10 @@ test('work order creation and editing persist an optional tag through the authen
   assert.equal(order.tag,'Cameras');
   let after=JSON.parse(await readFile(file,'utf8'));
   assert.equal(after.workorders.find(w=>w.id===order.id).tag,'Cameras');
+  const {result:updated}=await act('workorder.update',{id:order.id,expectedUpdatedAt:null,title:'Lobby cameras',
+   description:'Install lobby cameras',tag:'Security',expectedTag:'Cameras'});
+  assert.equal(updated.title,'Lobby cameras');assert.equal(updated.description,'Install lobby cameras');
+  assert.equal(updated.tag,'Security');assert.equal(updated.projectId,project.id);
   const edit=(tag,expectedTag,status)=>act('workorder.setTag',{workorderId:existing.id,tag,expectedTag},status);
   assert.equal((await edit('Relabel','')).result.tag,'Relabel');
   assert.match((await edit('Audio','',400)).error,/changed/);

@@ -1,9 +1,9 @@
-import {defaultWorkOrderView, selectWorkOrders, workOrderFilters, workOrderSorts} from './work-order-list-view.js';
+import {defaultWorkOrderView, selectWorkOrders, workOrderFilters, workOrderSorts, workOrderStatusBadge} from './work-order-list-view.js';
 import {taggedWorkOrderLabel} from './work-order-label.js';
 import {workOrderTechnicianIcons} from './work-order-technician-icon.js';
 import {recordTools, recordManager, managingRecords} from './records.js';
 // Owns the work orders presentation. Shared state comes from the application shell.
-import { can, bill, billingName, customer, data, empty, esc, fmt, head, labelFor, project, status, table } from '../app.js';
+import { can, bill, billingName, customer, data, empty, esc, fmt, head, labelFor, project, table } from '../app.js';
 
 const releasedStates = new Set(['released', 'ready-for-review', 'reviewed', 'invoiced', 'paid']);
 const dateFormat = new Intl.DateTimeFormat('en-US', {
@@ -30,7 +30,7 @@ function mobileRow(w) {
   return `<li class="wo-mobile-item"><details class="wo-mobile-disclosure">
     <summary class="wo-mobile-summary">
       <span class="wo-mobile-label${w.tag?' wo-mobile-label-tagged':''}" title="${esc(label)}">${esc(label)}</span>
-      <span class="wo-mobile-state">${esc(w.status?.replaceAll('-',' ')||'unknown')}</span>
+      ${workOrderStatusBadge(w,true)}
       <span class="wo-mobile-caret" aria-hidden="true">▾</span>
     </summary>
     <div class="wo-mobile-expanded">
@@ -59,7 +59,7 @@ function currentOrders() {
 }
 function resultMarkup(orders) {
   if (!orders.length) return empty(listView.filter === 'all' ? 'No work orders found.' : `No ${workOrderFilters[listView.filter].toLowerCase()} found.`);
-  const desktop = table(['Job', 'Customer / project', 'State', 'Entries', 'Estimated bill'], orders.map(w => `<tr><td>${titleButton(w)}${workOrderTechnicianIcons(w.entries,esc)}<div class="muted tiny">${esc((w.description || '').slice(0, 80))}</div></td><td>${esc(labelFor(w))}</td><td>${status(w.status)}</td><td>${w.entries.length}</td><td>${fmt(bill(w).total)}</td></tr>`));
+  const desktop = table(['Job', 'Customer / project', 'State', 'Entries', 'Estimated bill'], orders.map(w => `<tr><td>${titleButton(w)}${workOrderTechnicianIcons(w.entries,esc)}<div class="muted tiny">${esc((w.description || '').slice(0, 80))}</div></td><td>${esc(labelFor(w))}</td><td>${workOrderStatusBadge(w)}</td><td>${w.entries.length}</td><td>${fmt(bill(w).total)}</td></tr>`));
   const mobile = `<ul class="wo-mobile-list" aria-label="Work orders">${orders.map(mobileRow).join('')}</ul>`;
   return `<div class="wo-desktop">${desktop}</div><div class="wo-mobile">${mobile}</div>`;
 }

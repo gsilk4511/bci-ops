@@ -1,3 +1,4 @@
+import {saveProfileView} from './profile-views.js';
 import {ownsJournalNote} from '../public/modules/journal-note-owner.js';
 import {projectAbbreviation,normalizeWorkOrderTag} from '../public/modules/work-order-label.js';
 import {DEFAULT_TRIP_CHARGE,entryCharge,isInternalCostOnly} from '../public/modules/work-entry-charge.js';
@@ -16,7 +17,7 @@ import {commitFieldPurchase,receiveWarehouseParts} from './warehouse-receipts.js
 import {estimateAction} from './estimates.js';
 import { ticketAction, queueReview, completeReview, requestCorrections } from './tickets.js';
 import { savePricing } from './pricing-profiles.js';
-import { handleRecordAction, handleContactEdit } from './records.js';
+import { handleRecordAction, handleContactEdit, nextWorkOrderNumber } from './records.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { clientPricingChoices, serviceCategories, pricingNumber, partRule, orderRate, repriceOpenOrders } from './pricing.js';
 import { approvePayroll, markPayrollPaid, reopenPayroll, checkTimeEntry, validDate, timeMinutes, employeeKey } from './payroll.js';
@@ -394,6 +395,7 @@ export function applyAction(state, action, data={}, actor={email:'system'}) {
   if(action==='vehicles.cleanup')return completeAssignedCleanup(state,data,actor);
   if(action==='vehicles.manage')return vehiclesAction(state,data,actor);
   if(action==='businessManager.manage')return businessManagerAction(state,data,actor);
+  if(action==='staff.profileViews')return saveProfileView(state,actor,data);
   if(action.startsWith('staff.'))return staffAction(state,action,data,actor,fields=>applyAction(state,'workorder.create',fields,actor));
   if(['project.close','project.followup','billing.deposit'].includes(action))return projectWorkflow(state,action,data,actor);
   let result = {};
@@ -440,8 +442,7 @@ export function applyAction(state, action, data={}, actor={email:'system'}) {
     case 'workorder.create': {
       const project=find(state.projects,data.projectId,'Project');
       if(data.pricingProfileId&&!clientPricingChoices(state,state.customers.find(item=>item.id===project.customerId)).some(profile=>profile.id===data.pricingProfileId))throw Error('Choose a pricing profile available to this client');
-      const existing=[...state.workorders,...(state.trash||[]).filter(item=>item.kind==='workorder').map(item=>item.record)].filter(order=>order.projectId===project.id);
-      const workorderNumber=existing.reduce((max,order)=>Math.max(max,order.workorderNumber||0),existing.length)+1;
+      const workorderNumber=nextWorkOrderNumber(state,project);
       const title=`${project.number||project.name} · Work Order ${workorderNumber}`;
       const wo = {id:id('wo'), projectId:data.projectId, title, workorderNumber, description:text(data.description,'Scope',2000), status:'awaiting-signoff', createdAt:now(), approvedAt:null, approval:null, changes:[], entries:[], closeout:null, invoice:null};
       const tag=normalizeWorkOrderTag(data.tag);
@@ -847,6 +848,7 @@ export function applyAction(state, action, data={}, actor={email:'system'}) {
       if((state.activeClocks||[]).some(clock=>employeeKey(clock.email)===email))throw Error('This teammate has a running clock. Resolve it before removing the account.');
       state.users=state.users.filter(user=>user!==target);
       if(state.notificationUsers)state.notificationUsers=state.notificationUsers.filter(user=>employeeKey(user.email)!==email);
+      if(state.profileViews)state.profileViews=state.profileViews.filter(user=>employeeKey(user.email)!==email);
       if(state.dashboardLayouts)state.dashboardLayouts=state.dashboardLayouts.filter(user=>employeeKey(user.email)!==email);
       event(state,action,email,'Team access removed; work and payroll history retained');
       state.events[0].actor=actor.email;

@@ -1,3 +1,18 @@
+# 0.10.40 — Profile Studio saved views
+
+- Open Profile Studio from the My Time & Profile header. Choose a saved view, edit the card grid, or open the existing appearance editor.
+- Move and resize cards and the existing feed area. Layouts are saved to your account; phone views stack. Payroll, team access and feed sources are unchanged.
+
+# 0.10.39 — Manage Records work order editor
+
+- One form for billing client, project, work order name, optional tag and scope. Only drafts without linked history can move. A moved draft keeps its ID, receives the destination project’s next number, and does not reuse its previous number.
+- Signed scope remains locked; billed or closed-out orders allow tag-only edits. No changes to customer records, invoice history or mail settings.
+- Invoice Staged appears after successful office email handoff, with its own filter and color. QuickBooks linking still determines billed status.
+
+# 0.10.38 — Work order names in Manage Records
+
+- Match the main work order list, including the project abbreviation and optional work order tag. Search works with both the current label and the saved work order title.
+
 # 0.10.37 — Work order tags
 
 - Add an optional tag when creating a work order. Admins can later use Actions → Edit Work Order Tag and save it blank to remove it.

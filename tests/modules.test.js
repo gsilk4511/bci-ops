@@ -48,6 +48,19 @@ test('each tab module links and renders with shared live state',async()=>{
  assert.match(load(path.join(root,'modules','staff.js')).namespace.staffPage(),/id="email-intake"[\s\S]*Microsoft 365 mailbox setup required[\s\S]*Unassigned intake/);
  assert.doesNotMatch(entry.namespace.dashboard(),/Service desk|\?ticket/);
  delete state.mailIntake;
+ {
+  const screen=load(path.join(root,'modules','staff.js')).namespace;
+  const box={id:'desk',name:'Wide Desk',cards:[{id:'feeds',w:4,h:0},{id:'profile',w:8,h:2},{id:'weekly',w:10,h:0},{id:'contribution',w:12,h:0}]};
+  state.profileViews={revision:1,active:box.id,views:[box]};
+  const custom=screen.staffPage();
+  assert.match(custom,/Add Time Off or Shop Time[\s\S]*Open Profile Studio/);
+  assert.match(custom,/value="desk" selected>Wide Desk/);
+  assert.match(custom,/data-profile-card="feeds"[\s\S]*data-profile-card="profile"/);
+  assert.match(custom,/data-profile-card="profile" style="--profile-w:8;--profile-h:192px"/);
+  assert.match(custom,/data-profile-metric="weekly"/);
+  assert.doesNotMatch(custom,/bci-profile-layout-editing/);
+  delete state.profileViews;
+ }
  for(const name of ['dashboard','customers','projectsHub','workorders','warehouse','moneyPage','reports','payrollPage','catalogPage','teamPage','testingPage','notificationsPage','trainingPage','invoicesPage','estimatesPage','changelogPage']){
   assert.equal(typeof entry.namespace[name](),'string',name);
  }

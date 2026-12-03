@@ -17,6 +17,7 @@ const orders = [
   row('draft','p1','awaiting-signoff',4),
   row('two','p1','released',undefined),
   row('submitted','p1','ready-for-review',5,{approvedAt:'2026-12-01'}),
+  row('staged','p1','reviewed',11,{invoiceStaged:true}),
   row('reviewed','p1','reviewed',6),
   row('one','p1','released',1,{entries:[{user:'Fixture'}],createdAt:'2026-11-30'}),
   row('invoiced','p1','invoiced',7,{invoice:{number:'1',status:'sent'}}),
@@ -63,7 +64,7 @@ test('Work Orders page renders controls and updates desktop and mobile together'
   const first = ui.namespace.workorders();
   assert.match(first, /value="active" selected/);
   assert.match(first, /value="project" selected/);
-  assert.match(first, /4 of 10 work orders/);
+  assert.match(first, /4 of 11 work orders/);
   for(const selector of ['wo-desktop', 'wo-mobile']) {
     const text = first.split('class="'+selector+'"')[1].split(selector==='wo-desktop'?'class="wo-mobile"':'</section>')[0];
     assert.ok(text.indexOf('BETA : WO1') < text.indexOf('BETA : WO2'));
@@ -76,8 +77,13 @@ test('Work Orders page renders controls and updates desktop and mobile together'
     '[data-wo-list-results]':results, '[data-wo-list-count]':count,
     '[data-wo-list-controls]':{addEventListener:(type,fn)=>{assert.equal(type,'change');change=fn;}},
   })[selector]});
+  change({target:{dataset:{woListOption:'filter'},value:'staged'}});
+  assert.equal(count.textContent,'1 of 11 work orders');
+  assert.equal((results.innerHTML.match(/wo-status-invoice-staged/g)||[]).length,2);
+  assert.match(results.innerHTML,/Invoice Staged/);
+  assert.doesNotMatch(results.innerHTML,/BETA : WO6/);
   change({target:{dataset:{woListOption:'filter'},value:'invoiced'}});
-  assert.equal(count.textContent,'1 of 10 work orders');
+  assert.equal(count.textContent,'1 of 11 work orders');
   assert.equal(results.innerHTML.match(/BETA : WO7/g)?.length >= 2,true);
   assert.doesNotMatch(results.innerHTML,/BETA : WO8|BETA : WO10/);
   change({target:{dataset:{woListOption:'filter'},value:'closed'}});
