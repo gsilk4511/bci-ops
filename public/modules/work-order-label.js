@@ -19,3 +19,22 @@ export function workOrderLabel(order,project){
  const abbreviation=projectAbbreviationPattern.test(project?.abbreviation||'')?project.abbreviation:'';
  return [number,abbreviation,'WO'+n].filter(Boolean).join(' : ');
 }
+
+export const workOrderTagMax=32;
+export const suggestedWorkOrderTags=['Audio','Access Control','Security','Cameras','Relabel'];
+
+export function normalizeWorkOrderTag(value){
+ if(value===undefined)return '';
+ if(typeof value!=='string')throw Error('Enter a work order tag as text.');
+ const tag=value.trim().replace(/ +/g,' ');
+ if(!tag)return '';
+ if(tag.length>workOrderTagMax||!/^[\p{L}\p{M}\p{N} &+/'()._-]+$/u.test(tag))
+  throw Error('Use up to '+workOrderTagMax+' characters for the work order tag, with no line breaks or markup.');
+ return tag;
+}
+
+// Internal screen label only; printed and issued documents keep their original titles.
+export function taggedWorkOrderLabel(order,project){
+ const label=workOrderLabel(order,project);
+ return order?.tag?label+' - '+order.tag:label;
+}

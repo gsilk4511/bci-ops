@@ -1,5 +1,5 @@
 import {defaultWorkOrderView, selectWorkOrders, workOrderFilters, workOrderSorts} from './work-order-list-view.js';
-import {workOrderLabel} from './work-order-label.js';
+import {taggedWorkOrderLabel} from './work-order-label.js';
 import {workOrderTechnicianIcons} from './work-order-technician-icon.js';
 import {recordTools, recordManager, managingRecords} from './records.js';
 // Owns the work orders presentation. Shared state comes from the application shell.
@@ -20,16 +20,16 @@ function createdDate(value) {
 }
 
 function titleButton(w) {
-  return `<button type="button" class="rowlink" data-wo="${esc(w.id)}">${esc(workOrderLabel(w,project(w.projectId)))}</button>`;
+  return `<button type="button" class="rowlink" data-wo="${esc(w.id)}">${esc(taggedWorkOrderLabel(w,project(w.projectId)))}</button>`;
 }
 
 function mobileRow(w) {
   const client = billingName(customer(project(w.projectId)?.customerId));
   const released = Boolean(w.approvedAt) || releasedStates.has(w.status);
-  const label=workOrderLabel(w,project(w.projectId));
+  const label=taggedWorkOrderLabel(w,project(w.projectId));
   return `<li class="wo-mobile-item"><details class="wo-mobile-disclosure">
     <summary class="wo-mobile-summary">
-      <span class="wo-mobile-label" title="${esc(label)}">${esc(label)}</span>
+      <span class="wo-mobile-label${w.tag?' wo-mobile-label-tagged':''}" title="${esc(label)}">${esc(label)}</span>
       <span class="wo-mobile-state">${esc(w.status?.replaceAll('-',' ')||'unknown')}</span>
       <span class="wo-mobile-caret" aria-hidden="true">▾</span>
     </summary>

@@ -247,6 +247,10 @@ const aliases={
 };
 export function authorizePermission(action,role,permissions,data) {
  if(!role)throw Error('App access required');
+ if(action==='workorder.setTag'){
+  if(role!=='admin'||!['workorders.view','workorder.update'].every(key=>permissions.includes(key)))throw Error('Administrator work-order edit access required.');
+  return;
+ }
  if(action==='payroll.other')throw Error('Add shop time or leave from My Time & Profile.');
  if(action==='staff.timeForEmployee'){
   if(role!=='admin'||!['staff.view','staff.manage'].every(key=>permissions.includes(key)))throw Error('Staff administrator access required');

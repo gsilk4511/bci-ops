@@ -41,11 +41,11 @@ export function visibleState(current,role,permissions) {
   ...(has('pricing.view')?{partsMarkup:c.partsMarkup,partPricing:c.partPricing}:{})
  })):[];
  if(!has('projects.view'))state.projects=project?state.projects.map(p=>({
-  id:p.id,name:p.name,number:p.number,customerId:p.customerId
+  id:p.id,name:p.name,number:p.number,abbreviation:p.abbreviation,customerId:p.customerId
  })):[];
  if(!work)state.workorders=[];
  else if(!has('workorders.view'))
-  state.workorders=state.workorders.map(order=>({id:order.id,title:order.title,projectId:order.projectId,status:order.status,
+  state.workorders=state.workorders.map(order=>({id:order.id,title:order.title,workorderNumber:order.workorderNumber,tag:order.tag,projectId:order.projectId,status:order.status,
    internalTask:order.internalTask,changes:(order.changes||[]).map(change=>({status:change.status})),
    entries:has('money.view')&&has('finance.view')?(order.entries||[]).map(({type,quantity,rate,cost,travelBilling,sharedTravel})=>({type,quantity,rate,cost,...(travelBilling?{travelBilling}:{}),...(sharedTravel?{sharedTravel}:{})})):[],
    invoice:has('money.view')&&has('finance.view')&&order.invoice?{status:order.invoice.status,amountPaid:order.invoice.amountPaid,depositCredit:order.invoice.depositCredit}:undefined,

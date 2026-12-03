@@ -100,6 +100,13 @@ test('each tab module links and renders with shared live state',async()=>{
  assert.match(mobileMarkup,/Sample Customer/);
  assert.ok(mobileMarkup.includes('data-wo="'+order.id+'"'));
  assert.match(mobileMarkup,/A &lt;Work Order&gt;/);
+ order.tag='Relabel';
+ const taggedMarkup=entry.namespace.workorders();
+ assert.ok(taggedMarkup.split('<div class="wo-mobile">').every(block=>block.includes('A &lt;Work Order&gt; - Relabel')));
+ const detail=load(path.join(root,'modules','work-order-detail.js')).namespace.detail(order);
+ assert.match(detail,/A &lt;Work Order&gt; - Relabel/);
+ assert.match(detail,/data-open="edit-workorder-tag"/);
+ delete order.tag;
  assert.match(mobileMarkup,/&lt;b&gt;markup&lt;\/b&gt;[\s\S]+End of scope/);
  assert.match(mobileMarkup,/<time datetime="2026-11-19T02:00:00.000Z">11\/18\/26<\/time>/);
  assert.match(mobileMarkup,/<time datetime="2026-11-17">11\/17\/26<\/time>/);

@@ -149,6 +149,7 @@ export function authorizeRecordAction(state,actor,action,data={}) {
  }
  if(action.startsWith('workorder.')||action.startsWith('entry.')||action.startsWith('receipt.')||action.startsWith('change.')||action==='clock.in'){
    if(action==='workorder.create')ensure('projects',data.projectId);
+   else if(action==='workorder.setTag')ensure('workorders',data.workorderId);
    else if(Array.isArray(data.ids))data.ids.forEach(id=>ensure('workorders',id));
    else ensure('workorders',data.workorderId||data.id);
  }

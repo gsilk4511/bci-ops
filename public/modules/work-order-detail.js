@@ -1,5 +1,5 @@
 import {officeEmailLabel} from './invoice-office-readiness.js';
-import {workOrderLabel} from './work-order-label.js';
+import {workOrderLabel,taggedWorkOrderLabel} from './work-order-label.js';
 import {entryCharge,isTripCharge} from './work-entry-charge.js';
 import {delegatedTimeButton} from './delegated-time.js';
 import {scheduleButton} from './calendar.js';
@@ -65,6 +65,7 @@ function orderActions(order){
  const actions=[
   '<button type="button" class="secondary small" data-open="workorder-print">Print work order</button>',
   editOrderButton(order),
+  !practiceMode&&me?.role==='admin'&&can('workorders.view')&&can('workorder.update')?'<button type="button" class="secondary small" data-open="edit-workorder-tag">Edit Work Order Tag</button>':'',
   editOwnTimeButton(order),
   importHoursButton(order),
   can('pricing.profile.assign')&&!order.closeout&&!order.invoice?`<button type="button" class="secondary small" data-assign-price="workorder" data-target="${esc(order.id)}">Assign pricing</button>`:'',
@@ -150,11 +151,11 @@ function journalPanel(w,b){
 }
 
 export function detail(w){
- const p=project(w.projectId),c=customer(p?.customerId),b=bill(w),label=workOrderLabel(w,p);
+ const p=project(w.projectId),c=customer(p?.customerId),b=bill(w),baseLabel=workOrderLabel(w,p),label=taggedWorkOrderLabel(w,p);
  return `<div class="pagehead workorder-detail-head"><div>
   <div class="eyebrow"><button class="rowlink" data-nav="workorders">← Work orders</button> / ${esc(p?projectLabel(p):w.id)}</div>
   <div class="detail-title">${esc(label)}</div>
-  ${label!==w.title&&w.title!==p?.number+' · Work Order '+w.workorderNumber?`<div class="muted tiny">${esc(w.title)}</div>`:''}
+  ${baseLabel!==w.title&&w.title!==p?.number+' · Work Order '+w.workorderNumber?`<div class="muted tiny">${esc(w.title)}</div>`:''}
   <div class="muted">${esc(billingName(c))} • ${esc(projectLabel(p))} • ${esc(p?.site)}</div>
  </div><div class="gap">${status(w.status)}${scheduleButton('workorder',w.id)}<div class="workorder-menu-group">${billingMenu(w)}${orderActions(w)}</div></div></div>
  <div class="brandline"></div>

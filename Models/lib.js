@@ -1,5 +1,5 @@
 import {ownsJournalNote} from '../public/modules/journal-note-owner.js';
-import {projectAbbreviation} from '../public/modules/work-order-label.js';
+import {projectAbbreviation,normalizeWorkOrderTag} from '../public/modules/work-order-label.js';
 import {DEFAULT_TRIP_CHARGE,entryCharge,isInternalCostOnly} from '../public/modules/work-entry-charge.js';
 import {calendarAction} from './calendar.js';
 import {saveDashboardLayout} from './dashboard-layouts.js';
@@ -444,11 +444,26 @@ export function applyAction(state, action, data={}, actor={email:'system'}) {
       const workorderNumber=existing.reduce((max,order)=>Math.max(max,order.workorderNumber||0),existing.length)+1;
       const title=`${project.number||project.name} · Work Order ${workorderNumber}`;
       const wo = {id:id('wo'), projectId:data.projectId, title, workorderNumber, description:text(data.description,'Scope',2000), status:'awaiting-signoff', createdAt:now(), approvedAt:null, approval:null, changes:[], entries:[], closeout:null, invoice:null};
+      const tag=normalizeWorkOrderTag(data.tag);
+      if(tag)wo.tag=tag;
       if(data.pricingProfileId)wo.pricingProfileId=data.pricingProfileId;
       wo.createdBy=actor.email;
       if(internalProject(state,project))wo.internalTask=true;
       if(project.closedAt){project.reopenedAt=now();project.reopenedBy=actor.email;delete project.closedAt;delete project.closedBy;event(state,'project.reopen',project.id,actor.email);}
       state.workorders.unshift(wo); event(state,action,wo.id,wo.title); result=wo; break;
+    }
+    case 'workorder.setTag': {
+      if(actor?.role!=='admin')throw Error('Administrator access is required to edit the work order tag.');
+      const wo=woFor(state,data.workorderId);
+      if(!Object.hasOwn(data,'tag'))throw Error('Provide a tag or leave it blank to clear.');
+      const before=wo.tag||'';
+      if(data.expectedTag!==before)throw Error('This tag changed. Refresh before editing.');
+      const tag=normalizeWorkOrderTag(data.tag);
+      if(tag!==before){
+        if(tag)wo.tag=tag;else delete wo.tag;
+        event(state,action,wo.id,JSON.stringify({from:before,to:tag,by:actor.email}));
+      }
+      result={id:wo.id,tag};break;
     }
     case 'workorder.approve': {
       const wo = woFor(state,data.workorderId);

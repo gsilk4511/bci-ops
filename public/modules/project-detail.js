@@ -1,5 +1,5 @@
 import {editRecord} from './records.js';
-import {workOrderLabel} from './work-order-label.js';
+import {taggedWorkOrderLabel} from './work-order-label.js';
 import {scheduleButton} from './calendar.js';
 import {projectBilling} from './project-billing.js';
 // Owns the project detail presentation.
@@ -25,7 +25,7 @@ export function projectDetail(p){
   ${estimate?`<section class="panel"><h2>Accepted estimate · ${esc(estimate.number)}</h2><p class="ticket-text">${esc(estimate.scope)}</p><button class="secondary small" data-estimate-action="print" data-estimate-id="${esc(estimate.id)}">Print accepted estimate</button></section>`:''}
   <div class="cards">${card('Awaiting signoff',waiting)}${card('In progress',active)}${card('Submitted / unbilled',submitted)}${card('Invoiced',billed)}</div>
   <section class="panel"><h2>Work orders</h2>${table(['Work order','Status','Field entries'],orders.map(w=>
-   `<tr><td><button class="rowlink" data-wo="${esc(w.id)}">${esc(workOrderLabel(w,p))}</button></td><td>${status(w.status)}</td><td>${w.entries.length}</td></tr>`))}</section>`+projectBilling(p);
+   `<tr><td><button class="rowlink" data-wo="${esc(w.id)}">${esc(taggedWorkOrderLabel(w,p))}</button></td><td>${status(w.status)}</td><td>${w.entries.length}</td></tr>`))}</section>`+projectBilling(p);
 }
 
 

@@ -3,6 +3,7 @@
 const section = (title, ...items) => ({title, items});
 const release = (version, title, summary, ...sections) => ({version, title, summary, sections});
 const releaseDates={
+ '0.10.37':'2026-12-02',
  '0.10.36':'2026-12-02',
  '0.10.35':'2026-12-02',
  '0.10.34':'2026-12-02',
@@ -96,6 +97,7 @@ Object.assign(releaseDates, {
 });
 // Owner time modeled from the release timeline; no previously reported total used.
 const developmentMinutes={
+ "0.10.37": 0,
  "0.10.36": 0,
  "0.10.35": 0,
  "0.10.34": 0,
@@ -203,6 +205,8 @@ const developmentMinutes={
  "Pilot": 185
 };
 export const releases = [
+ release('0.10.37','Work order tags','Add a short optional label beside the work order number.',
+  section('Work Orders','Suggest Audio, Access Control, Security, Cameras and Relabel, or enter your own.','Admins can edit or clear a tag without reopening an order.','Project tags, order numbers, approved scope and customer documents stay unchanged.')),
  release('0.10.36','Office email checklist and Profile intake','Retire the Service Desk workspace and make office email status visible on work orders.',
   section('Billing','Email to Office Admin stays visible and lists what still needs to be done.','Confirmed sends change to Re-send to Admin while the invoice is still awaiting its QuickBooks number.'),
   section('Workspace','Removed the Service Desk page and Dashboard shortcut.','Microsoft 365 email intake now lives in My Time & Profile, with the existing permission checks.','Work-order review alerts open the work order directly. Historical records were not deleted.')),

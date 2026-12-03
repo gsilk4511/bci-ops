@@ -1,3 +1,8 @@
+# 0.10.37 — Work order tags
+
+- Add an optional tag when creating a work order. Admins can later use Actions → Edit Work Order Tag and save it blank to remove it.
+- The tag is shown next to the existing work order number on internal work order, project and dashboard views. Scope, billing, payroll, customer documents and office email remain unchanged.
+
 # 0.10.36 — Office email checklist and Profile intake
 
 - Billing always shows the office email entry with a checklist or confirmed resend. The Service Desk page and links are removed; email intake lives in My Time & Profile. Existing data is preserved.

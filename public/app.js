@@ -13,7 +13,7 @@ import {assignmentLink} from './modules/record-assignments.js';
 import {receiptPicker,receiptPayload} from './modules/work-entry.js';
 import {clientPortal,readyForProgress,internal as internalBillingOrder} from './modules/project-billing.js';
 import {wireProfileWeather} from './modules/profile-weather.js';
-import {projectAbbreviationHint} from './modules/work-order-label.js';
+import {projectAbbreviationHint,suggestedWorkOrderTags,workOrderTagMax} from './modules/work-order-label.js';
 import {staffPage} from './modules/staff.js';
 import {calendarPage,calendarBackButton,restoreCalendarScroll,clearCalendar} from './modules/calendar.js';
 import {fleetPage,selectFleetVehicle} from './modules/fleet.js';
@@ -103,7 +103,7 @@ const can=key=>me?.permissions?.includes(key);
 const viewPermissions={fleet:'vehicles.view',staff:'staff.view',estimates:'estimates.view',training:'training.view',notifications:'notification.view',dashboard:'dashboard.view',customers:'customers.view',projects:'projects.view',workorders:'workorders.view',inventory:'inventory.view',money:'money.view',reports:'reports.view',payroll:'payroll.view',services:'pricing.view',catalog:'pricing.view',team:'team.view',testing:'database.view'};
 const visibleView=id=>id==='invoices'?!practiceMode&&can('invoices.view')&&can('finance.view')&&can('workorders.view'):practiceMode&&!['training','customers','projects','workorders'].includes(id)?false:id==='calendar'?['projects.view','workorders.view','staff.view','vehicles.view','dashboard.view'].some(can):id==='spend-clock'?me?.role==='admin'&&!isTestDocument:id==='trash'?me?.role==='admin':['team','changelog'].includes(id)?me?.role==='admin':can(viewPermissions[id]);
 
-const formPermissions={'edit-workorder-details':'workorder.update','workorder-undo-closeout':'workorder.return',customer:'customer.create',contact:'contact.create',project:'project.create','new-project':'project.create','project-contact':'project.contact','clock-setup':'clock.in',
+const formPermissions={'edit-workorder-tag':'workorder.update','edit-workorder-details':'workorder.update','workorder-undo-closeout':'workorder.return',customer:'customer.create',contact:'contact.create',project:'project.create','new-project':'project.create','project-contact':'project.contact','clock-setup':'clock.in',
  workorder:'workorder.create',approve:'workorder.approve',change:'change.create','log-time':'entry.add','log-materials':'entry.add','client-markup':'pricing.client','project-rate':'pricing.project','project-invoice':'invoice.group',
  'workorder-print':'workorders.view','project-invoice-print':'invoices.view','legacy-print':'invoices.view',
  'prepared-invoice-print':'invoice.group','record-prepared-quickbooks':'invoice.group',
@@ -1199,6 +1199,13 @@ function openWorkEntry(w,material){
  });
  observer.observe(dialog,{attributes:true,attributeFilter:['hidden'],childList:true,subtree:true});
 }
+function workOrderTagField(value=''){
+ return `<div class="field"><label for="f_tag">Work order tag (optional)</label>
+ <input id="f_tag" name="tag" type="text" maxlength="${workOrderTagMax}" list="workOrderTagSuggestions"
+ aria-describedby="hint_tag" value="${esc(value)}" placeholder="e.g. Cameras">
+ <datalist id="workOrderTagSuggestions">${suggestedWorkOrderTags.map(tag=>`<option value="${esc(tag)}"></option>`).join('')}</datalist>
+ <small class="inlinehint" id="hint_tag">Pick a suggestion or type your own. Leave blank for no tag.</small></div>`;
+}
 function openForm(kind,entryId){if(formPermissions[kind]&&!can(formPermissions[kind]))return;if(['profile','user','import','access-sync','catalog-import'].includes(kind)&&me?.role!=='admin')return;const w=wo(selectedWO);switch(kind){
  case 'customer': return modal('New billing client',f('name','Name',{required:true})+f('business','Business (if applicable)')+
   f('email','Email 1',{type:'email',required:true})+f('financeEmail','Email 2 · Finance (optional)',{type:'email'})+
@@ -1226,7 +1233,7 @@ function openForm(kind,entryId){if(formPermissions[kind]&&!can(formPermissions[k
   const picker=parent?`<p>Project · ${esc(projectLabel(parent))}</p>`:
    f('projectId','Project',{required:true,select:[['','Select project'],...data.projects.map(p=>[p.id,`${billingName(customer(p.customerId))} — ${projectLabel(p)}`])]});
   modal('Create work order',picker+f('pricingProfileId','Pricing profile',{select:[['','Inherit project / client pricing']]})+
-   f('description','Scope to be approved',{textarea:true,required:true,value:'Complete the project',
+   workOrderTagField()+f('description','Scope to be approved',{textarea:true,required:true,value:'Complete the project',
     hint:'Examples: Complete the project · Run 50 cables for this phase · Fix cable IDF K D47.'}),async values=>{
     const saved=await send('workorder.create',{...values,projectId:parent?.id||values.projectId});
     selectedWO=saved.id;view='workorders';render();
@@ -1329,6 +1336,11 @@ function openForm(kind,entryId){if(formPermissions[kind]&&!can(formPermissions[k
  case 'profile':return profileForm();
  case 'catalog-import':return openCatalogImport();
  case 'import':return openCustomerImport();
+ case 'edit-workorder-tag':
+  if(!w||me?.role!=='admin'||!can('workorders.view')||practiceMode)return;
+  return modal('Edit Work Order Tag',workOrderTagField(w.tag),values=>send('workorder.setTag',
+   {workorderId:w.id,tag:values.tag,expectedTag:w.tag||''}),
+   '<p>The tag changes the display label only. It does not change the work order number, scope, or invoices.</p>');
  case 'edit-workorder-details':return editRecord('workorder',w);
  case 'workorder-undo-closeout': {
   if(!canUndoWorkorderCloseout(w))return;
