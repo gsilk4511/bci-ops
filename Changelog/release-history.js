@@ -3,6 +3,7 @@
 const section = (title, ...items) => ({title, items});
 const release = (version, title, summary, ...sections) => ({version, title, summary, sections});
 const releaseDates={
+ '0.10.42':'2026-12-07',
  '0.10.41':'2026-12-07',
  '0.10.40':'2026-12-03',
  '0.10.39':'2026-12-03',
@@ -101,6 +102,7 @@ Object.assign(releaseDates, {
 });
 // Owner time modeled from the release timeline; no previously reported total used.
 const developmentMinutes={
+ "0.10.42": 0,
  "0.10.41": 0,
  "0.10.40": 0,
  "0.10.39": 0,
@@ -213,6 +215,8 @@ const developmentMinutes={
  "Pilot": 185
 };
 export const releases = [
+ release('0.10.42','Three-way calendar scope','Calendar coverage without maintaining a list of record IDs.',
+  section('Scheduling','The private connector can include authorized work-order bookings and one-time appointments automatically when using three-way mode.','Existing pilot groups keep their narrow scope until three-way mode is explicitly enabled.')),
  release('0.10.41','Private calendar dispatch integration','Optional private link between BCI Ops and Calendar Sync.',
   section('Scheduling','Move a saved visit without creating a new booking identity.',
    'Opt-in API for explicitly scoped appointments and work-order visits. Work orders, crew assignments and billing records are not changed by the connector.')),

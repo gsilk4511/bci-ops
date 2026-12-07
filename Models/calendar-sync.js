@@ -42,7 +42,7 @@ export function calendarSyncProjection(state,actor,scope){
  if(!board)reject(403,'Calendar access required.');
  const out=new Map(), workorders=[];
  if(has(actor,'workorder.update'))for(const order of board.orders){
-  if(!scope.orders.has(order.id))continue;
+  if(!scope.all&&!scope.orders.has(order.id))continue;
   workorders.push({id:order.id,title:order.title,scheduledCrew:order.crew.length});
   const stored=workspace.orders?.find(item=>item.id===order.id);
   for(const visit of order.visits){
@@ -54,7 +54,7 @@ export function calendarSyncProjection(state,actor,scope){
  }
  if(actor.role==='admin')for(const item of board.appointments){
   const row=workspace.appointments?.find(x=>x.id===item.id);
-  if(!row||(!scope.appointments.has(row.id)&&!row.syncMarker)||item.repeat?.frequency!=='none')continue;
+  if(!row||(!scope.appointments.has(row.id)&&!row.syncMarker&&!scope.all)||item.repeat?.frequency!=='none')continue;
   const event=projection('appointment',item,{title:item.title,location:item.location,crew:item.crew,
    revision:item.revision,marker:row.syncMarker});
   out.set(event.id,event);
@@ -66,9 +66,9 @@ export function calendarSyncRemoval(state,actor,scope,id){
  const row=state.calendarWorkspace?.syncRemovals?.find(item=>item.key===id);
  // A revoked scope or disappearance alone must not look like a deletion.
  if(!row)return false;
- if(row.orderId)return scope.orders.has(row.orderId)&&has(actor,'workorder.update')&&
+ if(row.orderId)return (scope.all||scope.orders.has(row.orderId))&&has(actor,'workorder.update')&&
   Boolean(scopeState(state,actor).workorders?.some(x=>x.id===row.orderId));
- return actor.role==='admin'&&(scope.appointments.has(id.slice('appointment:'.length))||hex.test(row.marker));
+ return actor.role==='admin'&&(scope.appointments.has(id.slice('appointment:'.length))||hex.test(row.marker)||scope.all===true);
 }
 
 function checkLeave(state,crew,date){

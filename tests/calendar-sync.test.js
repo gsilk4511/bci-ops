@@ -65,6 +65,24 @@ test('moving to a date with approved leave is rejected without changing the visi
  assert.throws(()=>calendarSyncWrite(state,actor,scope,'PATCH',{version:existing.version,value:times},existing.id),/marked away/);
  assert.deepEqual(read(state),[existing]);
 });
+test('all scope discovers visible visits and one-time appointments, not recurring',()=>{
+ const state=setup(),empty={orders:new Set(),appointments:new Set()};
+ const create=(date,title,shared,frequency='none')=>calendarAction(state,'calendar.appointment',
+  {date,title,revision:0,start:'13:00',end:'14:00',crew:[],eventType:'business',shared,frequency,until:'2026-12-31'},actor);
+ const shared=create('2026-12-08','Shared',true);
+ const privateRow=create('2026-12-09','Unshared',false);
+ create('2026-12-10','Recurring',true,'weekly');
+ const allScope={...empty,all:true};
+ assert.equal(calendarSyncProjection(state,actor,empty).out.size,0);
+ assert.deepEqual([...calendarSyncProjection(state,actor,allScope).out.values()].map(e=>e.kind==='visit'?e.kind:e.value.title),['visit','Shared','Unshared']);
+ assert.equal(calendarSyncProjection(state,{...actor,permissions:['dashboard.view']},allScope).workorders.length,0);
+ calendarAction(state,'calendar.appointment',{id:shared.id,revision:shared.revision,remove:true},actor);
+ calendarAction(state,'calendar.appointment',{id:privateRow.id,revision:privateRow.revision,remove:true},actor);
+ assert.equal(calendarSyncRemoval(state,actor,allScope,'appointment:'+shared.id),true);
+ assert.equal(calendarSyncRemoval(state,actor,empty,'appointment:'+shared.id),false);
+ assert.equal(calendarSyncRemoval(state,actor,allScope,'appointment:'+privateRow.id),true);
+});
+
 test('private HTTP route requires its own token and confirmation of deletion',async(t)=>{
  const token='x'.repeat(43), config=calendarSyncConfig({BCI_CALENDAR_SYNC:'on',BCI_CALENDAR_SYNC_ID:'demo',
   BCI_CALENDAR_SYNC_TOKEN_SHA256:createHash('sha256').update(token).digest('hex'),BCI_CALENDAR_SYNC_ACTOR:email,
@@ -80,6 +98,25 @@ test('private HTTP route requires its own token and confirmation of deletion',as
  assert.equal((await fetch(base+'/status')).status,401);
  assert.equal((await fetch(base+'/status',{headers:{...headers,'X-Forwarded-For':'example.invalid'}})).status,403);
  assert.equal((await fetch(base+'/status',{headers})).status,200);
+ const extra=calendarAction(state,'calendar.appointment',{...first,revision:0,title:'New unshared appointment',
+  location:'Office',eventType:'business',crew:[],shared:false},actor);
+ const widened={...headers,'X-BCI-Calendar-Scope':'all'};
+ const status=await fetch(base+'/status',{headers:widened}).then(response=>response.json());
+ assert.equal(status.scope,'all');
+ const url=base+'/events?start=2026-12-07T00:00:00Z&end=2026-12-09T00:00:00Z';
+ const narrow=await fetch(url,{headers}).then(response=>response.json());
+ const wide=await fetch(url,{headers:widened}).then(response=>response.json());
+ assert.equal(narrow.events.some(e=>e.id==='appointment:'+extra.id),false);
+ assert.equal(wide.events.some(e=>e.id==='appointment:'+extra.id),true);
+ const extraUrl=base+'/events/'+encodeURIComponent('appointment:'+extra.id);
+ assert.equal((await fetch(extraUrl,{headers})).status,404);
+ const allowed=await fetch(extraUrl,{headers:widened}).then(res=>res.json());
+ assert.equal(allowed.value.title,'New unshared appointment');
+ const moved=await fetch(extraUrl,{method:'PATCH',headers:widened,body:JSON.stringify(
+  {version:allowed.version,value:{...allowed.value,title:'Authorized change'}})});
+ assert.equal(moved.status,200);
+ assert.equal((await moved.json()).value.title,'Authorized change');
+
  const [event]=read(state);
  const target=base+'/events/'+encodeURIComponent(event.id);
  assert.equal((await fetch(target,{headers,method:'DELETE',body:JSON.stringify({version:'stale'})})).status,409);

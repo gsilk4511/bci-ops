@@ -13,11 +13,12 @@ BCI Operations 0.10.41 adds an opt-in service for [GCC Calendar Sync](https://gi
    BCI_CALENDAR_SYNC_ID=dispatch-pilot
    BCI_CALENDAR_SYNC_ACTOR=<active BCI dispatcher account email>
    BCI_CALENDAR_SYNC_TOKEN_SHA256=<64-character lowercase SHA-256 digest>
+   BCI_CALENDAR_SYNC_SCOPE=all
    BCI_CALENDAR_SYNC_ORDERS=<comma-separated BCI work-order record IDs>
    BCI_CALENDAR_SYNC_APPOINTMENTS=<comma-separated existing BCI appointment record IDs>
    ```
 
-   The two allowlists default to empty. Explicitly allowlist pilot work-order records (not their display numbers) and existing appointments. Appointments imported by the connector are tracked automatically. Use an approved BCI administrator if creating/editing appointments is needed; the browser's existing role rules for appointments still apply. The operator must be active in BCI Team and have the relevant access. Work-order record scope is still checked.
+   Three-source Calendar Sync groups include all actor-visible scheduled work-order visits and one-time appointments by default. This can include unshared BCI appointments visible to the service account. Turn on three-source mode only if both external calendar audiences are authorized to see that data. Old pilot groups still use the two lists. Set `BCI_CALENDAR_SYNC_SCOPE=allowlist` to require explicit IDs even in three-source mode. Explicitly allowlist pilot work-order records (not their display numbers) and existing appointments. Appointments imported by the connector are tracked automatically. Use an approved BCI administrator if creating/editing appointments is needed; the browser's existing role rules for appointments still apply. The operator must be active in BCI Team and have the relevant access. Work-order record scope is still checked.
 4. Restart BCI and test the bridge connection privately before creating a Dispatch group. Test an appointment, a cross-day visit move, and a crew conflict. In BCI's Work Order Schedule, use **Move a saved booking** to move the original visit; unbooking one day and creating a new day intentionally creates a different visit.
 5. Leave live writes off until the pilot is verified. Stop the sync worker and remove/disable `BCI_CALENDAR_SYNC` to stop the integration. Appointments already created are not automatically reverted.
 

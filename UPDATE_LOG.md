@@ -1,3 +1,7 @@
+# 0.10.42 — Three-way calendar scope
+
+- An explicitly enabled three-source Calendar Sync group includes scheduled work-order visits and one-time appointments visible to its authorized BCI service account without record IDs. Existing narrow pilot groups remain unchanged. Set `BCI_CALENDAR_SYNC_SCOPE=allowlist` to keep an explicit scope even in three-source mode.
+
 # 0.10.41 — Private calendar dispatch integration
 
 - Keep a scheduled visit’s identity when explicitly moving it. An optional private listener exposes only scoped appointments and visits, with revision and crew-conflict checks.

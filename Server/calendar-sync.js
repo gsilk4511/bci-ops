@@ -25,8 +25,11 @@ export function calendarSyncConfig(env){
  if(!SAFE_ID.test(env.BCI_CALENDAR_SYNC_ID||''))throw Error('Set an explicit BCI_CALENDAR_SYNC_ID.');
  const email=(env.BCI_CALENDAR_SYNC_ACTOR||'').trim().toLowerCase();
  if(!/^[^\s@]+@[^\s@]+$/.test(email))throw Error('Set an active BCI calendar sync operator.');
+ const scopeMode=env.BCI_CALENDAR_SYNC_SCOPE||'all';
+ if(!['allowlist','all'].includes(scopeMode))throw Error('Use allowlist or all for BCI_CALENDAR_SYNC_SCOPE.');
  return {email,port,host:env.BCI_CALENDAR_SYNC_HOST||'127.0.0.1',id:env.BCI_CALENDAR_SYNC_ID,
   secret:Buffer.from(env.BCI_CALENDAR_SYNC_TOKEN_SHA256,'hex'),
+  allowAll:scopeMode==='all',
   scope:{orders:ids(env.BCI_CALENDAR_SYNC_ORDERS),appointments:ids(env.BCI_CALENDAR_SYNC_APPOINTMENTS)}};
 }
 
@@ -57,6 +60,8 @@ export function calendarSyncServer(config,{load,transact,principal}){
    if(url.origin!=='http://calendar.invalid'||url.searchParams.size>2)return send(res,400,{error:'Invalid request.'});
    const base='/api/calendar-sync/v1';
    const path=url.pathname.slice(base.length);
+   const expanded=req.headers['x-bci-calendar-scope']==='all';
+   const scope={...config.scope,all:expanded&&config.allowAll};
    if(!url.pathname.startsWith(base+'/'))return send(res,404,{error:'Not found.'});
    const context=state=>{
     const actor=principal(state,config.email);
@@ -65,18 +70,18 @@ export function calendarSyncServer(config,{load,transact,principal}){
    };
    if(req.method==='GET'&&path==='/status'){
     context(await load());
-    return send(res,200,{id:config.id,version:1});
+    return send(res,200,{id:config.id,version:1,...(expanded?{scope:scope.all?'all':'allowlist'}:{})});
    }
    if(req.method==='GET'&&path==='/workorders'){
     const state=await load();
-    return send(res,200,{workorders:calendarSyncProjection(state,context(state),config.scope).workorders});
+    return send(res,200,{workorders:calendarSyncProjection(state,context(state),scope).workorders});
    }
    if(req.method==='GET'&&path==='/events'){
     const from=Date.parse(url.searchParams.get('start')),to=Date.parse(url.searchParams.get('end'));
     if(!Number.isFinite(from)||!Number.isFinite(to)||to<=from||to-from>458*86400000)
      return send(res,400,{error:'Choose a bounded date window.'});
     const state=await load();
-    const {out}=calendarSyncProjection(state,context(state),config.scope);
+    const {out}=calendarSyncProjection(state,context(state),scope);
     const events=[...out.values()].filter(item=>Date.parse(item.value.start)<to&&Date.parse(item.value.end)>from);
     if(events.length>3000)return send(res,422,{error:'Too many events. Shorten the sync window.'});
     return send(res,200,{events});
@@ -85,9 +90,9 @@ export function calendarSyncServer(config,{load,transact,principal}){
    if(id&&!EVENT_ID.test(id))return send(res,404,{error:'Not found.'});
    if(req.method==='GET'&&id){
     const state=await load(),actor=context(state);
-    const item=calendarSyncProjection(state,actor,config.scope).out.get(id);
+    const item=calendarSyncProjection(state,actor,scope).out.get(id);
     if(item)return send(res,200,item);
-    if(calendarSyncRemoval(state,actor,config.scope,id))return send(res,410,{deleted:true});
+    if(calendarSyncRemoval(state,actor,scope,id))return send(res,410,{deleted:true});
     return send(res,404,{error:'Calendar record unavailable.'});
    }
    const create=req.method==='POST'&&path==='/events';
@@ -96,7 +101,7 @@ export function calendarSyncServer(config,{load,transact,principal}){
    const event=await transact(state=>{
     const actor=context(state);
     let result;
-    try{result=calendarSyncWrite(state,actor,config.scope,req.method,body,id);}
+    try{result=calendarSyncWrite(state,actor,scope,req.method,body,id);}
     catch(error){
      if(error instanceof CalendarSyncError)throw error;
      if(/conflict|schedule changed|one booking per day|unavailable|active Team/.test(error.message))
