@@ -1,4 +1,4 @@
-[Latest staging rollout: v0.10.40](RELEASE-01040.md)
+[Latest staging rollout: v0.10.41](calendar-sync.md) · [Previous release](RELEASE-01040.md)
 
 # Historical staging and regression checks (0.10.18 and earlier)
 

@@ -1,3 +1,8 @@
+# 0.10.41 — Private calendar dispatch integration
+
+- Keep a scheduled visit’s identity when explicitly moving it. An optional private listener exposes only scoped appointments and visits, with revision and crew-conflict checks.
+- See [Private dispatch calendar setup](docs/calendar-sync.md). The listener is off unless enabled.
+
 # 0.10.40 — Profile Studio saved views
 
 - Open Profile Studio from the My Time & Profile header. Choose a saved view, edit the card grid, or open the existing appearance editor.

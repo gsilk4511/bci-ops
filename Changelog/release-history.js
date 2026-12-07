@@ -3,6 +3,7 @@
 const section = (title, ...items) => ({title, items});
 const release = (version, title, summary, ...sections) => ({version, title, summary, sections});
 const releaseDates={
+ '0.10.41':'2026-12-07',
  '0.10.40':'2026-12-03',
  '0.10.39':'2026-12-03',
  '0.10.38':'2026-12-03',
@@ -100,6 +101,7 @@ Object.assign(releaseDates, {
 });
 // Owner time modeled from the release timeline; no previously reported total used.
 const developmentMinutes={
+ "0.10.41": 0,
  "0.10.40": 0,
  "0.10.39": 0,
  "0.10.38": 0,
@@ -211,6 +213,9 @@ const developmentMinutes={
  "Pilot": 185
 };
 export const releases = [
+ release('0.10.41','Private calendar dispatch integration','Optional private link between BCI Ops and Calendar Sync.',
+  section('Scheduling','Move a saved visit without creating a new booking identity.',
+   'Opt-in API for explicitly scoped appointments and work-order visits. Work orders, crew assignments and billing records are not changed by the connector.')),
  release('0.10.40','Profile Studio saved views','Make space for feeds by moving and resizing cards in My Time & Profile.',
   section('Profile Studio','Open Profile Studio sits beside Add Time Off or Shop Time.','Switch between Default and up to eight named views.','Drag and resize cards, or use the arrow and size controls. Phone views stack without changing the saved desktop layout.')),
  release('0.10.39','Manage Records work order editor','Edit a work order’s client, project, name, tag and scope from one form.',

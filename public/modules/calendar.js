@@ -259,14 +259,18 @@ function openWorkSchedule(id){
   ${edit?`<form>${valueField('due','Work order due date',record.due,{type:'date'})}
    <h3>Booking dates</h3><div class="bci-cal-form-grid">${valueField('from','First date',start,{type:'date',required:true})}${valueField('through','Last date',finish,{type:'date',required:true})}</div>
    <div class="bci-cal-row-tools"><button type="button" class="secondary small" data-cal-copy>Copy first day’s hours</button><button type="button" class="secondary small" data-cal-clear>Skip all days</button></div>
-   <div data-cal-rows></div>${crewPicker(board,record.crew.map(x=>x.email))}
+   <div data-cal-rows></div>${record.visits.length?`<details><summary>Move a saved booking</summary>
+    <label>Existing booking <select data-cal-move-from>${record.visits.map(v=>`<option value="${esc(v.id)}">${esc(dateText(v.date))}</option>`).join('')}</select></label>
+    <label>New date <input type="date" data-cal-move-date></label>
+    <button type="button" class="secondary small" data-cal-move>Move booking in draft</button></details>`:''}
+   ${crewPicker(board,record.crew.map(x=>x.email))}
    <p class="muted">No Microsoft 365 availability is checked. Open slots are unverified.</p>${actions('Save schedule')}</form>`:`<p class="muted">Due: ${esc(record.due||'Not set')}</p>`}${savedVisitPanel(record)}`);
  const form=shell.querySelector('form');
  if(form){
   const container=form.querySelector('[data-cal-rows]'),days=new Map(record.visits.map(v=>[v.date,{...v,use:true}]));
   const remember=()=>{for(const row of container.querySelectorAll('[data-cal-draft]')){
    const date=row.dataset.calDraft;
-   days.set(date,{date,use:row.querySelector('[data-use]').checked,start:row.querySelector('[data-start]').value,end:row.querySelector('[data-end]').value});
+   days.set(date,{...days.get(date),date,use:row.querySelector('[data-use]').checked,start:row.querySelector('[data-start]').value,end:row.querySelector('[data-end]').value});
   }};
   const saveRow=()=>{const dates=daySpan(form.elements.from.value,form.elements.through.value,90);return dates.map(date=>days.get(date)||{date});};
   const checked=()=>[...form.querySelectorAll('[name="crew"]:checked')].map(el=>el.value);
@@ -303,6 +307,24 @@ function openWorkSchedule(id){
     redraw();
    }catch(e){error(shell,e);}
   };
+  const moveButton=form.querySelector('[data-cal-move]');
+  if(moveButton)moveButton.onclick=()=>{
+   remember();
+   try{
+    const id=form.querySelector('[data-cal-move-from]').value;
+    const current=[...days.values()].find(row=>row.id===id&&row.use);
+    const date=form.querySelector('[data-cal-move-date]').value;
+    if(!current||!date||date===current.date)throw Error('Select a booked visit and a different date.');
+    if(days.get(date)?.use)throw Error('This work order already has a draft booking on that date.');
+    const from=[date,form.elements.from.value].sort()[0],through=[date,form.elements.through.value].sort().at(-1);
+    daySpan(from,through,90);
+    days.set(current.date,{...current,id:undefined,use:false});
+    days.set(date,{...current,date,use:true});
+    form.elements.from.value=from;
+    form.elements.through.value=through;
+    redraw();
+   }catch(e){error(shell,e);}
+  };
   form.querySelector('[data-cal-clear]').onclick=()=>{
    remember();
    for(const row of days.values())row.use=false;
@@ -310,7 +332,7 @@ function openWorkSchedule(id){
   };
   bindSave(shell,values=>{
    remember();
-   const visits=saveRow().filter(row=>row.use).map(({date,start,end})=>({date,start,end}));
+   const visits=saveRow().filter(row=>row.use).map(({id,date,start,end})=>({...(id?{id}:{}),date,start,end}));
    return send('workorder.schedule',{workorderId:id,revision:record.revision,due:values.get('due'),crew:values.getAll('crew'),visits});
   });
  }

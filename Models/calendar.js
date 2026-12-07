@@ -37,10 +37,17 @@ export function calendarDocument(state,actor,appointmentId,fileId){
  if(row&&appointmentVisible(actor,row))return readAppointmentFile(row,fileId);
 }
 const ordersKey=workspace=>workspace?.orders||[];
+function rememberRemoval(workspace,kind,record,orderId){
+ if(!record?.id)return;
+ const key=kind+':'+record.id;
+ const list=workspace.syncRemovals??=[];
+ list.unshift({key,orderId,marker:record.syncMarker||'',removedAt:new Date().toISOString()});
+ workspace.syncRemovals=list.slice(0,5000);
+}
 const referenceDay=(visit,input,existing)=>{
  const startUtc=easternInstant(input.date,input.start),endUtc=easternInstant(input.date,input.end);
  if(startUtc>=endUtc)throw Error('Finish must be later than start on '+visit+'.');
- return {id:existing?.id||randomUUID(),date:visit,start:input.start,end:input.end};
+ return {id:existing?.id||randomUUID(),date:visit,start:input.start,end:input.end,...(existing?.syncMarker?{syncMarker:existing.syncMarker}:{})};
 };
 export function calendarAction(state,action,payload,actor){
  if(!hasCalendar(actor))throw Error('Calendar access required.');
@@ -58,6 +65,7 @@ export function calendarAction(state,action,payload,actor){
   calibration(existing,payload.revision);
   if(payload.remove===true){
    if(!existing)throw Error('Appointment not found.');
+   rememberRemoval(workspace,'appointment',existing);
    workspace.appointments.splice(workspace.appointments.indexOf(existing),1);
    return {id:existing.id};
   }
@@ -99,19 +107,24 @@ export function calendarAction(state,action,payload,actor){
  const due=dateOptional(payload.due);
  const crew=validateCrew(state,payload.crew,actor);
  if(!Array.isArray(payload.visits)||payload.visits.length>90)throw Error('Choose up to 90 scheduled days.');
- const seen=new Set();
+ const seen=new Set(),usedIds=new Set(),requestedIds=new Set(payload.visits.map(v=>v?.id).filter(Boolean));
  const visits=payload.visits.map(input=>{
   if(!input||typeof input!=='object')throw Error('Invalid day.');
   const on=date(input.date);
   if(seen.has(on))throw Error('Each work order can have only one booking per day.');
   seen.add(on);
-  return referenceDay(on,input,existing?.visits?.find(row=>row.date===on));
+  const previous=input.id?existing?.visits?.find(row=>row.id===input.id):
+   existing?.visits?.find(row=>row.date===on&&!requestedIds.has(row.id));
+  if(input.id&&!previous||previous&&usedIds.has(previous.id))throw Error('The selected visit is unavailable.');
+  if(previous)usedIds.add(previous.id);
+  return referenceDay(on,input,previous);
  }).sort((a,b)=>a.date.localeCompare(b.date));
  if(visits.length){
   daySpan(visits[0].date,visits.at(-1).date,90);
   if(!crew.length)throw Error('Select at least one crew member for these bookings.');
   ensureNoCrewConflict(state,workspace,visits,crew,{orderId:order.id});
  }
+ for(const previous of existing?.visits||[])if(!usedIds.has(previous.id))rememberRemoval(workspace,'visit',previous,order.id);
  return save(workspace.orders,existing,{id:order.id,due,crew,visits});
 }
 function ensureNoCrewConflict(state,workspace,visits,crew,{orderId,appointmentId}){
@@ -158,7 +171,7 @@ export function calendarView(state,scoped,actor,fleet){
   const plan=can(actor,'projects.view')?projectDates.get(order.projectId):undefined;
   return {id:order.id,projectId:can(actor,'projects.view')?order.projectId:'',title:workOrderLabel(order,parent),site:parent?.site||'',
     crew:names(record.crew),due:record.due||null,revision:record.revision||0,updatedAt:record.updatedAt||null,
-    visits:(record.visits||[]).map(v=>({...v,outsidePlan:Boolean(plan?.start&&v.date<plan.start||plan?.due&&v.date>plan.due)}))};
+    visits:(record.visits||[]).map(({syncMarker,...v})=>({...v,outsidePlan:Boolean(plan?.start&&v.date<plan.start||plan?.due&&v.date>plan.due)}))};
  });
  const activeOrderIds=new Set((state.workorders||[]).map(row=>row.id)), visibleOrderIds=new Set(orders.map(row=>row.id));
  // Only show other people's availability to scheduling staff, and never disclose leave type/reason.

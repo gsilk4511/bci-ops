@@ -3,6 +3,7 @@ import {spendRoot,writeSpendClock,readSpendData,profileSpendFeed} from './spend-
 import {permissionPreviewSessions,previewEmail,isPreviewOwner} from '../UserSecurity/permission-preview.js';
 import {permissionPreviewFixture} from '../Models/permission-preview-fixture.js';
 import {calendarView,calendarDocument} from '../Models/calendar.js';
+import {calendarSyncConfig,calendarSyncServer} from './calendar-sync.js';
 import {createProfileWeather} from './profile-weather.js';
 import {profileViews} from '../Models/profile-views.js';
 import {dashboardLayout} from '../Models/dashboard-layouts.js';
@@ -980,3 +981,19 @@ setInterval(async()=>{
 if(mailbox.enabled){setInterval(syncMailbox,60000).unref();void syncMailbox();}
 if(push.enabled)setInterval(dispatchPush,30000).unref();
 server.listen(port,host,()=>console.log(`BCI Ops ${dbProvider} at ${host}:${server.address().port}, authentication=${process.env.APP_AUTH_MODE||'cloudflare'}`));
+
+// Separate listener: it is not a route on the browser/Cloudflare listener.
+const calendarConnector=calendarSyncConfig(process.env);
+if(calendarConnector){
+ const listener=calendarSyncServer(calendarConnector,{load,transact:write=>enqueue(()=>writeState(write)),
+  principal(latest,email){
+   const user=(latest.users||[]).find(row=>row.active!==false&&row.email?.trim().toLowerCase()===email);
+   if(!user)return null;
+   const role=roleFor(latest,user);
+   if(!role)return null;
+   const grants=effectiveAccess(latest,user,role);
+   if(role!=='admin'&&!grants.permissions.includes('workorder.update'))return null;
+   return recordPrincipal(latest,user,role,grants.permissions,grants.recordScopes);
+  }});
+ listener.listen(calendarConnector.port,calendarConnector.host);
+}
