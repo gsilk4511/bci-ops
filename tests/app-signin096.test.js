@@ -68,3 +68,20 @@ test('recovery inventory gates activation, not restarts; roles and assigned emai
  assert.equal(bootSignIn(state,required,security),true);
  assert.equal(bootSignIn(state,required,{...security,owners:[owner.email,'different@example.invalid']}),false);
 });
+
+test('manual authenticator key matches the enrollment QR and is not returned after setup',async()=>{
+ const state={};
+ assert.match((await act(state,tech,{operation:'begin-totp'})).error,/password first/);
+ const step=await act(state,tech,{operation:'password',password:passphrase});
+ const started=await act(state,tech,{operation:'begin-totp'},step.cookie);
+ const {qr,setupKey}=started;
+ assert.match(setupKey,/^[A-Z2-7]{32}$/);
+ assert.equal(setupKey,new URL(qr).searchParams.get('secret'));
+ assert.ok(!JSON.stringify(state).includes(setupKey));
+ const login=await act(state,tech,{operation:'totp-verify',code:code(setupKey,t)},step.cookie);
+ const verified=appAuthView(state,security,config,tech,login.cookie,true,t);
+ assert.equal(verified.allowed,true);
+ assert.equal(verified.setupKey,undefined);
+ assert.equal(login.setupKey,undefined);
+ assert.equal((await act(state,tech,{operation:'begin-totp'},login.cookie)).setupKey,undefined);
+});

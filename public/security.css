@@ -6,3 +6,7 @@ form{display:flex;align-items:end;flex-wrap:wrap;gap:.75rem;margin:.8rem 0}
 label{display:grid;gap:.3rem}
 input,button{font:inherit;padding:.45rem}
 [hidden]{display:none!important}
+
+[data-manual-key]{margin:.75rem 0}
+[data-manual-key] input{font-family:ui-monospace,monospace;max-width:100%;width:35ch;box-sizing:border-box}
+[data-manual-key] button{margin-top:.4rem}

@@ -9,7 +9,8 @@ import {profileViews} from '../Models/profile-views.js';
 import {dashboardLayout} from '../Models/dashboard-layouts.js';
 import {planAttribution,applyAttribution} from '../Models/time-attribution.js';
 import {signInConfig,isAppSignIn,canUseEmail,bootSignIn,appAuthView,performAppSignIn,invalidateEmailDelivery} from '../UserSecurity/signin.js';
-import {createEmailChannel} from '../UserSecurity/email-channel.js';
+import {createEmailChannel,createAccountEmailChannel} from '../UserSecurity/email-channel.js';
+import {makeNativeAuth,discardNativeAccount,invalidateNativeSessions,verifyNativeKey} from '../UserSecurity/native.js';
 import {securityConfig,requiredReady,identityId,audit,verifyStoredEncryptionKey,securityView,inviteAccount,performEnrollment} from '../UserSecurity/enrollment.js';
 import {makeSecurityStore,mutateSecurityInTransaction} from '../UserSecurity/store.js';
 import {clearBrowserSession,revokeAccount,restoreAccountAccess} from '../UserSecurity/lifecycle.js';
@@ -74,9 +75,10 @@ const catalogPackPhotoPolicy={omitUnavailablePhotos:true};
 const catalogPackAction=action=>['catalog.packPreview','catalog.packImport'].includes(action);
 const catalogPackLimit=8*1024*1024;
 const publicOrigin=process.env.PUBLIC_ORIGIN;
+const nativeMode=process.env.APP_AUTH_MODE==='native';
 const parseStoredState=value=>typeof value==='string'?JSON.parse(value):value;
 let state, pool, chain=Promise.resolve();
-const accessSync=createAccessSync(process.env);
+const accessSync=createAccessSync(nativeMode?{}:process.env);
 const mailbox=createMailbox(process.env);
 const mailboxStartedAt=new Date().toISOString();
 const push=createPush(process.env);
@@ -106,6 +108,8 @@ if(dbProvider==='mariadb') {
 } else throw new Error('DB_PROVIDER must be json or mariadb');
 const security=securityConfig(process.env);
 const signIn=signInConfig(process.env,security);
+if(nativeMode&&(dbProvider!=='mariadb'||security.mode!=='required'||signIn.mode!=='off'))
+ throw Error('Native sign-in requires MariaDB, BCI_USER_SECURITY=required, and no legacy BCI_APP_SIGNIN mode');
 const emailChannel=signIn.emailEnabled?await createEmailChannel(process.env):null;
 const documentEmail=documentEmailSettings(process.env,security);
 const workOrderLogo=await fs.readFile(path.join(publicRoot,'logo.png')).catch(()=>null);
@@ -120,8 +124,13 @@ const securityStore=security.mode==='off'?null:await makeSecurityStore(pool);
 if(securityStore){
  const startingSecurity=await securityStore.read();
  verifyStoredEncryptionKey(startingSecurity,security);
- if(!requiredReady(startingSecurity,security))throw Error('User Security enforcement blocked: enroll and verify recovery for two independent protected administrators first');
+ if(nativeMode)verifyNativeKey(startingSecurity,security.key);
+ if(!nativeMode&&!requiredReady(startingSecurity,security))throw Error('User Security enforcement blocked: enroll and verify recovery for two independent protected administrators first');
 }
+const nativeMail=nativeMode?createAccountEmailChannel(process.env):null;
+const nativeAuth=nativeMode?makeNativeAuth({store:securityStore,key:security.key,owners:security.owners,
+ lookupRole:async()=>{const snapshot=await load();return email=>email?roleFor(snapshot,{email}):null;},
+ sendLink:(email,purpose,token)=>nativeMail.sendAccountLink(email,purpose,publicOrigin+'/login#'+token)}):null;
 const startingAppGate=signIn.mode==='required'?await securityStore.transact(state=>bootSignIn(state,signIn,security)):true;
 let appGateReady=startingAppGate;
 const agentAudience=process.env.BCI_AGENT_ACCESS_AUD;
@@ -184,8 +193,17 @@ async function update(action, data, actor) {
       await mutateSecurityInTransaction(conn,securityState=>{
         if(action==='users.remove'){
           revokeAccount(securityState,result.email);
+          if(nativeMode)discardNativeAccount(securityState,result.email);
           audit(securityState,'team-account-removed',actor.email,Date.now(),result.email);
-        }else if(data.active!==false)restoreAccountAccess(securityState,result.email);
+        }else if(data.active!==false){
+          restoreAccountAccess(securityState,result.email);
+          if(nativeMode)invalidateNativeSessions(securityState,result.email);
+        }
+        else if(nativeMode){
+          revokeAccount(securityState,result.email);
+          discardNativeAccount(securityState,result.email);
+          audit(securityState,'native-account-disabled',actor.email,Date.now(),result.email);
+        }
       },{missingTableAllowed:!securityStore});
     }
     if(action==='warehouse.patchApply'&&(result.existing||!(result.updated||result.added||result.groupsUpdated)))return result;
@@ -303,6 +321,9 @@ const previewAsset=(pathname)=>['/api/staff-directory/','/api/staff-avatar/','/a
 const previewExcluded=new Set(['mail.sync','mail.assign','notification.test','notification.subscribe','notification.unsubscribe','access.sync',
  'entry.importHoursPreview','entry.importHoursApply','users.set','users.remove','profiles.save','warehouse.purgePreview','warehouse.purgeApply','warehouse.patchPreview','warehouse.patchApply']);
 
+const nativeAssets=new Map([['/login','native-login.html'],['/native-login.js','native-login.js'],
+ ['/signin.js','signin.js'],['/app.css','app.css'],['/native-login.css','native-login.css'],['/modules/theme.js','modules/theme.js'],
+ ['/logo.png','logo.png'],['/icon-192.png','icon-192.png'],['/tactile-buttons.css','tactile-buttons.css']]);
 const server=http.createServer(async(req,res)=>{
   try {
     const url=new URL(req.url,'http://local');
@@ -311,7 +332,24 @@ const server=http.createServer(async(req,res)=>{
         'content-security-policy':"default-src 'none'; frame-ancestors 'none'; base-uri 'none'"});
       return res.end('<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Signed out · BCI Operations</title><main><h1>Signed out</h1><p><a href="/">Return to BCI Operations</a></p></main></html>');
     }
-    if(req.method==='GET'&&url.pathname==='/api/health')return response(res,200,{ok:true,release,storage:dbProvider,auth:process.env.APP_AUTH_MODE||'cloudflare'});
+    if(req.method==='GET'&&url.pathname==='/api/health')return response(res,200,nativeMode?{ok:true}:{ok:true,release,storage:dbProvider,auth:process.env.APP_AUTH_MODE||'cloudflare'});
+    if(nativeMode&&nativeAssets.has(url.pathname)&&['GET','HEAD'].includes(req.method)){
+      const file=nativeAssets.get(url.pathname);
+      const code=await fs.readFile(path.join(publicRoot,file));
+      res.writeHead(200,{'content-type':mime[path.extname(file)],'cache-control':'no-store','referrer-policy':'no-referrer',
+        'x-content-type-options':'nosniff','x-frame-options':'DENY','content-security-policy':"default-src 'self'; script-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"});
+      return res.end(req.method==='HEAD'?undefined:code);
+    }
+    if(nativeMode&&url.pathname==='/api/native/auth'){
+      if(req.method!=='POST')return response(res,405,{error:'Method not allowed'});
+      const body=await securityBody(req);
+      let result;
+      try{result=await nativeAuth.request(body,req.headers.cookie,req.socket.remoteAddress);}
+      catch(error){if(error.code==='PASSWORD_BUSY')return response(res,429,{error:'Sign-in temporarily busy. Try again shortly.'});throw error;}
+      const {cookies,...safe}=result;
+      if(cookies)res.setHeader('set-cookie',cookies);
+      return response(res,result.error?400:200,safe);
+    }
     if(url.pathname.startsWith('/api/agent/')){
       if(!security.agentEnabled||!appGateReady||url.pathname!=='/api/agent/v1/status')return response(res,404,{error:'Not found'});
       if(req.method!=='GET')return response(res,405,{error:'Method not allowed'});
@@ -321,8 +359,17 @@ const server=http.createServer(async(req,res)=>{
       if(!machine)return response(res,401,{error:'Agent credential rejected'});
       return response(res,200,agentStatus(machine,release));
     }
-    let user;
-    try{user=await identity(req);}catch(e){return response(res,401,{error:e.message});}
+    let user, nativeSession;
+    if(nativeMode){
+      nativeSession=await nativeAuth.session(req.headers.cookie);
+      if(!nativeSession){
+        if(req.method==='GET'&&['/','/security'].includes(url.pathname)){
+          res.writeHead(303,{location:'/login','cache-control':'no-store'});return res.end();
+        }
+        return response(res,401,{error:'Sign in to BCI Operations first.'});
+      }
+      user=nativeSession.user;
+    }else try{user=await identity(req);}catch(e){return response(res,401,{error:e.message});}
     const photoRoute=url.pathname.startsWith('/api/catalog-photo/');
     let current=await (photoRoute?loadPhotoAccess():load()),role=roleFor(current,user);
     const owner=isPreviewOwner(user,role);
@@ -335,17 +382,28 @@ const server=http.createServer(async(req,res)=>{
     if(previewPresent&&url.pathname==='/security'){res.writeHead(303,{location:'/permission-preview','cache-control':'no-store'});return res.end();}
     if((previewPresent||previewRequest)&&url.pathname==='/api/signout')return response(res,403,{error:'Return to My View before signing out'});
     if(!role)return response(res,403,{error:'Email is not authorized for BCI Operations. Ask Greg to add this user.'});
+    if(nativeMode&&url.pathname==='/api/team/account-access'){
+      if(req.method!=='POST')return response(res,405,{error:'Method not allowed'});
+      if(role!=='admin'||previewPresent||previewRequest)return response(res,403,{error:'Administrator access required.'});
+      const body=await securityBody(req);
+      const result=await nativeAuth.issue(req.headers.cookie,body.operation,body.email);
+      return response(res,result.error?400:200,result);
+    }
     if(url.pathname==='/api/signout'){
       if(req.method!=='POST')return response(res,405,{error:'Method not allowed'});
       if(req.headers['sec-fetch-site']==='cross-site'||(publicOrigin&&req.headers.origin!==publicOrigin))return response(res,403,{error:'Untrusted request origin'});
       if(String(req.headers['content-type']||'').split(';')[0].trim().toLowerCase()!=='application/json')return response(res,415,{error:'JSON required'});
+      if(nativeMode){
+        const {cookies}=await nativeAuth.request({operation:'logout'},req.headers.cookie);
+        res.setHeader('set-cookie',cookies);return response(res,200,{redirect:'/signed-out'});
+      }
       if(securityStore){
         const cookie=await securityStore.transact(store=>clearBrowserSession(store,security,identityId(user),req.headers.cookie));
         res.setHeader('set-cookie',cookie);
       }
       return response(res,200,{redirect:user.issuer?'/cdn-cgi/access/logout':'/signed-out'});
     }
-    let documentMail=documentEmail.view();
+    let documentMail=documentEmail.view(), securityStateForTeam;
     if(securityStore){
       const securityAsset=['/security','/security.js','/security.css','/signin.js','/modules/agent-api.js','/tactile-buttons.css','/modules/tactile-buttons.js'].includes(url.pathname);
       const appLogin=isAppSignIn(signIn,user);
@@ -354,12 +412,14 @@ const server=http.createServer(async(req,res)=>{
       if(!securityAsset||url.pathname==='/security'){
         securityState=await securityStore.read();
         if(documentEmail.managed)documentMail=documentEmail.view(securityState);
-        auth=appLogin?appAuthView(securityState,security,signIn,user,req.headers.cookie,emailAllowed):securityView(securityState,security,user,req.headers.cookie);
+        if(nativeMode&&role==='admin'&&url.pathname==='/api/state')securityStateForTeam=securityState;
+        auth=nativeMode?{allowed:true,verified:true,recent:nativeSession.recent}:appLogin?appAuthView(securityState,security,signIn,user,req.headers.cookie,emailAllowed):securityView(securityState,security,user,req.headers.cookie);
       }
       if(url.pathname==='/api/security/session'){
-        if(req.method==='GET')return response(res,200,{mode:security.mode,admin:role==='admin',agent:security.agentEnabled&&role==='admin',...auth,appLogin,rolloutReady:appGateReady,documentEmailAdmin:Boolean(documentEmail.allowed(user,role,auth,appGateReady)&&!previewRequest)});
+        if(req.method==='GET')return response(res,200,{mode:security.mode,native:nativeMode,admin:role==='admin',agent:security.agentEnabled&&role==='admin',...auth,appLogin,rolloutReady:appGateReady,documentEmailAdmin:Boolean(documentEmail.allowed(user,role,auth,appGateReady)&&!previewRequest)});
         if(req.method!=='POST')return response(res,405,{error:'Method not allowed'});
         const body=await securityBody(req);
+        if(nativeMode)return response(res,404,{error:'Use native sign-in or Team account controls.'});
         const result=appLogin?await performAppSignIn(securityStore,security,signIn,user,body,req.headers.cookie,emailAllowed):
           await securityStore.transact(store=>performEnrollment(store,security,user,body,req.headers.cookie));
         if(result.delivery){
@@ -371,7 +431,7 @@ const server=http.createServer(async(req,res)=>{
         }
         if(appLogin&&!appGateReady&&!result.error&&body.operation==='recovery')appGateReady=await securityStore.transact(state=>bootSignIn(state,signIn,security));
         if(result.cookie)res.setHeader('set-cookie',result.cookie);
-        return result.error?response(res,400,{error:result.error}):response(res,200,{qr:result.qr,codes:result.codes});
+        return result.error?response(res,400,{error:result.error}):response(res,200,{qr:result.qr,setupKey:result.setupKey,setupExpiresInMs:result.setupExpiresInMs,codes:result.codes});
       }
       if(url.pathname==='/api/security/document-email'){
         if(!documentEmail.managed)return response(res,404,{error:'In-app document email settings are not enabled.'});
@@ -384,13 +444,14 @@ const server=http.createServer(async(req,res)=>{
         catch(error){return response(res,error.message==='Untrusted request origin'?403:400,{error:'Invalid email settings request.'});}
         const activeRole=roleFor(await load(),user);
         const result=await securityStore.transact(latest=>{
-          const fresh=appLogin?appAuthView(latest,security,signIn,user,req.headers.cookie,emailAllowed):securityView(latest,security,user,req.headers.cookie);
+          const fresh=nativeMode?{allowed:true,recent:Boolean(nativeAuth.current(latest,req.headers.cookie)?.recent)}:appLogin?appAuthView(latest,security,signIn,user,req.headers.cookie,emailAllowed):securityView(latest,security,user,req.headers.cookie);
           if(!documentEmail.allowed(user,activeRole,fresh,appGateReady))return {status:403,error:'Verify your authenticator again before saving.'};
           return documentEmail.change(latest,input,user);
         });
         return response(res,result.status,result.settings||{error:result.error});
       }
       if(url.pathname==='/api/security/invite'){
+        if(nativeMode)return response(res,404,{error:'Use the Team tab for account invitations.'});
         const bootstrap=!appLogin&&security.mode==='optional'&&security.owners.includes(user.email)&&!auth.enrolled&&
           !Object.values((await securityStore.read()).accounts||{}).some(a=>a.enabled&&a.recoveryVerified&&security.owners.includes(a.email));
         if(role!=='admin'||(!auth.recent&&!bootstrap))return response(res,403,{error:'Recent authenticator verification required'});
@@ -410,7 +471,7 @@ const server=http.createServer(async(req,res)=>{
         if(req.method!=='POST')return response(res,405,{error:'Method not allowed'});
         const body=await securityBody(req);
         return response(res,200,await securityStore.transact(store=>{
-          if(!securityView(store,security,user,req.headers.cookie).recent)throw Error('Verify your authenticator first');
+          if(!(nativeMode?nativeAuth.current(store,req.headers.cookie):securityView(store,security,user,req.headers.cookie))?.recent)throw Error('Verify your authenticator first');
           if(body.operation==='issue')return issueAgentCredential(store,body,user.email);
           if(body.operation==='revoke')return revokeAgentCredential(store,body.id,user.email);
           throw Error('Unknown credential operation');
@@ -831,7 +892,7 @@ const server=http.createServer(async(req,res)=>{
           enabled:!preview&&mailbox.enabled,address:preview?undefined:mailbox.mailbox,lastSuccess:!preview&&current.mailSync?.identity===mailbox.identity?current.mailSync.lastSuccess:undefined,error:preview?'':mailError,
           clients:permissions.includes('ticket.create')?(scoped.customers||[]).map(client=>({id:client.id,name:client.business||client.name})):[],
           messages:(current.mailQueue||[]).map(({attachments,...message})=>({...message,attachmentCount:attachments.length}))
-        }:undefined,pricingOverview:permissions.includes('pricing.view')?pricingOverview(scoped,permissions):undefined,accessSync:role==='admin'&&!preview?accessSync.status():undefined,permissionGroups:role==='admin'?permissionGroups:undefined,modulePermissions:role==='admin'?modulePermissions:undefined,permissionMatrix:role==='admin'?permissionMatrix:undefined,permissionDependencies:role==='admin'?permissionDependencies:undefined,stats:finance?moneyStats(scoped):null,dashboardLayout:dashboardLayout(current,principal),profileViews:preview?undefined:profileViews(current,principal),moneyOrders:permissions.includes('money.view')&&permissions.includes('finance.view')?moneyWorkOrderRows(scoped):undefined,vehicles:fleet,staff:staffView(current,principal,new Set(scoped.workorders.map(w=>w.id)),new Set(scoped.projects.map(project=>project.id)),scoped,selectedContributionYear),storage:preview?'test':dbProvider,me:{email:user.email,role,permissionTestAvailable:owner&&!preview,permissionTestMode:Boolean(preview),accessRevision:current.meta?.accessRevision||0,clock:permissions.includes('workorders.view')?(current.activeClocks||[]).find(c=>c.email===user.email&&scoped.workorders.some(w=>w.id===c.workorderId)):undefined,clockDefault:permissions.includes('workorders.view')?(current.clockDefaults||[]).find(c=>c.email===user.email):undefined,databaseTesting:permissions.includes('database.view'),rawDatabaseTesting,...access}});
+        }:undefined,pricingOverview:permissions.includes('pricing.view')?pricingOverview(scoped,permissions):undefined,nativeLogin:role==='admin'&&!preview&&nativeMode,nativeAccounts:role==='admin'&&!preview&&nativeMode?Object.keys(securityStateForTeam?.native?.accounts||{}).filter(email=>nativeAuth.accountStatus(securityStateForTeam,email)):undefined,accessSync:role==='admin'&&!preview?accessSync.status():undefined,permissionGroups:role==='admin'?permissionGroups:undefined,modulePermissions:role==='admin'?modulePermissions:undefined,permissionMatrix:role==='admin'?permissionMatrix:undefined,permissionDependencies:role==='admin'?permissionDependencies:undefined,stats:finance?moneyStats(scoped):null,dashboardLayout:dashboardLayout(current,principal),profileViews:preview?undefined:profileViews(current,principal),moneyOrders:permissions.includes('money.view')&&permissions.includes('finance.view')?moneyWorkOrderRows(scoped):undefined,vehicles:fleet,staff:staffView(current,principal,new Set(scoped.workorders.map(w=>w.id)),new Set(scoped.projects.map(project=>project.id)),scoped,selectedContributionYear),storage:preview?'test':dbProvider,me:{email:user.email,role,nativeSignIn:nativeMode,permissionTestAvailable:owner&&!preview,permissionTestMode:Boolean(preview),accessRevision:current.meta?.accessRevision||0,clock:permissions.includes('workorders.view')?(current.activeClocks||[]).find(c=>c.email===user.email&&scoped.workorders.some(w=>w.id===c.workorderId)):undefined,clockDefault:permissions.includes('workorders.view')?(current.clockDefaults||[]).find(c=>c.email===user.email):undefined,databaseTesting:permissions.includes('database.view'),rawDatabaseTesting,...access}});
     }
     const appointmentUpload=url.pathname==='/api/appointment-save';
     const planUpload=url.pathname==='/api/estimator/plan';

@@ -1,3 +1,33 @@
+export function setupKeyControl(container,setFeedback,onExpire=()=>{}){
+ const row=container.querySelector('[data-manual-key]');
+ const input=row.querySelector('input');
+ const button=row.querySelector('button');
+ let timeout;
+ const clear=()=>{clearTimeout(timeout);input.value='';row.hidden=true;};
+ button.onclick=async()=>{
+  const value=input.value;
+  if(!value||row.hidden)return;
+  try{
+   await navigator.clipboard.writeText(value);
+   if(input.value===value&&!row.hidden)setFeedback('Setup key copied. Paste it into your authenticator only.');
+  }catch{
+   if(input.value!==value||row.hidden)return;
+   input.focus();input.select();
+   setFeedback('Setup key selected. Use your device’s Copy command.');
+  }
+ };
+ return {clear,show(key,expiresInMs){
+  clear();
+  if(typeof key==='string'&&/^[A-Z2-7]{32}$/.test(key)){input.value=key;row.hidden=false;}
+  const delay=Number.isFinite(expiresInMs)?Math.min(600000,Math.max(0,expiresInMs)):600000;
+  timeout=setTimeout(()=>{clear();onExpire();},delay);
+ }};
+}
+export const setupKeyMarkup=`<div data-manual-key hidden>
+ <label>Authenticator setup key <input type="text" readonly autocomplete="off" autocapitalize="off" spellcheck="false" dir="ltr"></label>
+ <button class="secondary" type="button">Copy setup key</button>
+ <p>Paste this key into your authenticator to add a time-based account. Keep it private, just like the QR code.</p>
+ </div>`;
 export function showAppSignIn(root,state,controls){
  const {request,refresh,setFeedback,agentApiPage,wireAgentApi}=controls;
  root.hidden=false;
@@ -10,7 +40,7 @@ export function showAppSignIn(root,state,controls){
   <section data-factor hidden><h2>Verify your sign-in</h2>
   <p data-factor-intro></p>
   <div data-totp><button type="button" data-action="begin-totp">Set up an authenticator</button>
-  <div data-scan hidden><p>Scan this private QR in Apple Passwords, Google Authenticator, or Bitwarden. Never share it.</p><img data-qr alt="Private setup QR" width="256" height="256"></div>
+  <div data-scan hidden><p>Scan this private QR in Apple Passwords, Google Authenticator, or Bitwarden. Never share it.</p><img data-qr alt="Private setup QR" width="256" height="256">${setupKeyMarkup}</div>
   <form data-op="totp-verify" hidden><label>Authenticator code <input name="code" inputmode="numeric" pattern="[0-9]{6}" autocomplete="one-time-code" required></label><button>Verify authenticator</button></form></div>
   <div data-email><p>Email verification is lower assurance, and may use the same mailbox as Cloudflare. It is not available for privileged accounts.</p>
   <button type="button" data-action="email-send">Send code to my verified email</button>
@@ -23,6 +53,14 @@ export function showAppSignIn(root,state,controls){
   <section data-rollout hidden><p>Waiting for protected administrator recovery drills before this staging rollout can open.</p></section>
   <div data-app-agent hidden></div>`;
   const find=x=>root.querySelector(x);
+  const keyControl=setupKeyControl(find('[data-scan]'),setFeedback,()=>{
+   clearSetup();find('[data-op="totp-verify"]').hidden=true;
+  });
+  const clearSetup=()=>{
+   keyControl.clear();find('[data-qr]').removeAttribute('src');find('[data-scan]').hidden=true;
+  };
+  window.addEventListener('pagehide',clearSetup);
+  window.addEventListener('pageshow',event=>{if(event.persisted)clearSetup();});
   find('[data-login]').onclick=()=>{
    find('[data-login]').hidden=true;find('[data-password]').hidden=false;find('[name=password]').focus();
   };
@@ -33,8 +71,10 @@ export function showAppSignIn(root,state,controls){
    if(op==='replace-recovery'&&!window.confirm('Invalidate every existing recovery code?'))return false;
    try{
     button.disabled=true;setFeedback('');
+    if(op==='begin-totp'||op==='logout')clearSetup();
     const result=await request('/api/security/session',{operation:op,...fields});
     if(result.qr){
+     keyControl.show(result.setupKey,result.setupExpiresInMs);
      find('[data-qr]').src=result.qr;find('[data-scan]').hidden=false;find('[data-op="totp-verify"]').hidden=false;
     }
     if(result.codes){
@@ -43,7 +83,7 @@ export function showAppSignIn(root,state,controls){
     }
     if(op==='email-send')setFeedback('Code sent to your verified email address.');
     else if(op!=='begin-totp'){
-     find('[data-qr]').removeAttribute('src');find('[data-scan]').hidden=true;
+     clearSetup();
      if(op==='logout')clear();
      await refresh();
     }
@@ -65,6 +105,10 @@ export function showAppSignIn(root,state,controls){
  find('[data-login]').hidden=state.verified||state.passwordStep;
  find('[data-login]').textContent='Log in to BCI Operations';
  find('[data-factor]').hidden=!state.passwordStep;
+ if(!state.passwordStep||state.enrolled){
+  find('[data-manual-key] input').value='';find('[data-manual-key]').hidden=true;
+  find('[data-qr]').removeAttribute('src');find('[data-scan]').hidden=true;
+ }
  find('[data-factor-intro]').textContent=state.enrolled?'Use your already-enrolled authenticator.':'Choose an available verification method.';
  find('[data-totp]').hidden=state.method==='email';
  find('[data-action="begin-totp"]').hidden=state.enrolled;

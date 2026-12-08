@@ -94,7 +94,7 @@ export async function performAppSignIn(store,security,config,user,body,requestCo
    if(limit.factor++>=20)return denial('Too many factor attempts. Try again later.');
    const {secret,uri}=createTotpEnrollment(user.email);
    step.pendingTotp=encryptTotp(secret,security.key,id);
-   return {renderQr:uri};
+   return {renderQr:uri,setupKey:secret,setupExpiresInMs:step.expires-now};
   }
   if(op==='email-send'){
    if(!emailAllowed||account?.enabled||account?.factor==='totp')return denial('Authenticator required for this account.');
@@ -139,7 +139,7 @@ export async function performAppSignIn(store,security,config,user,body,requestCo
   return {...newSession(method),codes};
  });
  if(intent.error)return intent;
- if(intent.renderQr)return {qr:await renderQr(intent.renderQr)};
+ if(intent.renderQr)return {qr:await renderQr(intent.renderQr),setupKey:intent.setupKey,setupExpiresInMs:intent.setupExpiresInMs};
  if(!intent.passwordWork)return intent;
  const verified=intent.expected?await verifyPassword(body.password,intent.expected):false;
  if(intent.expected&&!verified)return denial('Invalid BCI sign-in.');

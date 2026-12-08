@@ -21,8 +21,8 @@ export function securityConfig(env){
  }
  let validOrigin=false;
  try{const candidate=new URL(env.PUBLIC_ORIGIN);validOrigin=candidate.protocol==='https:'&&candidate.origin===env.PUBLIC_ORIGIN;}catch{}
- if((env.APP_AUTH_MODE||'cloudflare')!=='cloudflare'||!validOrigin)
-  throw Error('User Security requires verified Cloudflare identity and exact HTTPS PUBLIC_ORIGIN');
+ if(!['cloudflare','native'].includes(env.APP_AUTH_MODE||'cloudflare')||!validOrigin)
+  throw Error('User Security requires a supported authentication mode and exact HTTPS PUBLIC_ORIGIN');
  const key=mfaKey(deploymentSecret(env,'BCI_MFA_ENCRYPTION_KEY'));
  const owners=[...new Set(String(env.BCI_ADMIN_EMAILS||'').split(',').map(x=>x.trim().toLowerCase()).filter(x=>emailPattern.test(x)))];
  if(mode==='required'&&owners.length<2)throw Error('Required User Security needs two independent protected administrators');
@@ -93,7 +93,7 @@ export async function performEnrollment(state,config,user,body,cookie,now=Date.n
   const {secret,uri}=createTotpEnrollment(user.email);
   account.pending=encryptTotp(secret,config.key,id);
   account.pendingExpires=now+pendingLifetime;
-  return {qr:await renderQr(uri)};
+  return {qr:await renderQr(uri),setupKey:secret,setupExpiresInMs:pendingLifetime};
  }
  if(body.operation==='confirm'){
   if(!account?.pending||account.pendingExpires<=now||account.enabled)return fail('Start setup again');

@@ -33,11 +33,16 @@ test('invite to verified identity, TOTP, replay, distinct owner recovery, and tr
  async function enroll(user){
   const {invitation}=inviteAccount(state,config,first,user.email,now);
   assert.match((await change({...user,email:'intruder@example.invalid'},{operation:'begin',invitation})).error,/invitation/);
-  const {qr}=await change(user,{operation:'begin',invitation});
+  const {qr,setupKey}=await change(user,{operation:'begin',invitation});
+  assert.equal(setupKey,new URL(qr).searchParams.get('secret'));
+  assert.match(setupKey,/^[A-Z2-7]{32}$/);
+  assert.ok(!JSON.stringify(state).includes(setupKey));
   assert.match(qr,/^otpauth:\/\/totp\//);
   const code=otp(qr,now);
   const firstSession=await change(user,{operation:'confirm',code});
   assert.equal(firstSession.codes.length,10);
+  assert.equal(firstSession.setupKey,undefined);
+  assert.equal(securityView(state,config,user,firstSession.cookie,now).setupKey,undefined);
   assert.ok(firstSession.cookie.startsWith('__Host-'));
   assert.ok(!JSON.stringify(state).includes(new URL(qr).searchParams.get('secret')));
   assert.ok(!JSON.stringify(state).includes(firstSession.codes[0]));

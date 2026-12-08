@@ -1,9 +1,16 @@
 import './modules/tactile-buttons.js';
-import {showAppSignIn} from './signin.js';
+import {showAppSignIn,setupKeyControl,setupKeyMarkup} from './signin.js';
 import {agentApiPage,wireAgentApi} from './modules/agent-api.js';
 const $=id=>document.getElementById(id);
 const endpoint='/api/security/session';
 function setFeedback(message){$('feedback').textContent=message;}
+$('manual-key-slot').innerHTML=setupKeyMarkup;
+const keyControl=setupKeyControl($('manual-key-slot'),setFeedback,clearSetup);
+function clearSetup(){
+ keyControl.clear();$('qr').removeAttribute('src');$('scan').hidden=true;
+}
+window.addEventListener('pagehide',clearSetup);
+window.addEventListener('pageshow',event=>{if(event.persisted)clearSetup();});
 async function request(path,body){
  const response=await fetch(path,body===undefined?{cache:'no-store'}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
  const result=await response.json();
@@ -41,6 +48,16 @@ async function refresh(){
  if(state.documentEmailAdmin){
   try{renderDocumentEmail(await request(emailEndpoint));}
   catch(error){$('document-email').hidden=true;setFeedback(error.message);}
+ }
+ if(state.native){
+  for(const id of ['setup','signin','admin'])$(id).hidden=true;
+  $('continue').hidden=false;$('native-recovery').hidden=false;
+  $('security-intro').textContent='BCI Operations requires your password and authenticator.';
+  $('signOutAll').dataset.native='1';
+  $('recovery-notice').textContent='Save these in a safe place separate from your authenticator. Each code can be used once to set up a replacement authenticator.';
+  $('agent').hidden=!(state.agent&&state.recent);
+  if(!$('agent').hidden&&!$('agent').firstChild){$('agent').innerHTML=agentApiPage();wireAgentApi($('agent'));}
+  return;
  }
  if(state.appLogin){
   $('setup').hidden=true;$('signin').hidden=true;$('admin').hidden=true;$('agent').hidden=true;
@@ -81,13 +98,13 @@ run('replace-recovery',async()=>{
  displayCodes(result.codes);await refresh();
 });
 run('begin',async fields=>{
- $('qr').removeAttribute('src');$('scan').hidden=true;
+ clearSetup();
  const result=await request(endpoint,{operation:'begin',...fields});
- $('qr').src=result.qr;$('scan').hidden=false;
+ keyControl.show(result.setupKey,result.setupExpiresInMs);$('qr').src=result.qr;$('scan').hidden=false;
 });
 run('confirm',async fields=>{
  const result=await request(endpoint,{operation:'confirm',...fields});
- $('qr').removeAttribute('src');$('scan').hidden=true;
+ clearSetup();
  displayCodes(result.codes);await refresh();
 });
 for(const operation of ['verify','recovery'])run(operation,async fields=>{
@@ -99,18 +116,25 @@ run('invite',async fields=>{
  const result=await request('/api/security/invite',fields);
  $('invitation').querySelector('input').value=result.invitation;$('invitation').hidden=false;
 });
-$('hideCodes').onclick=()=>{$('codes').querySelector('ul').replaceChildren();$('codes').hidden=true;};
+run('native-rotate',async fields=>{
+ if(!window.confirm('Invalidate all previous recovery codes?'))return;
+ const result=await request('/api/native/auth',{operation:'rotate-recovery',code:fields.code});
+ displayCodes(result.codes);
+});
+function clearCodes(){$('codes').querySelector('ul').replaceChildren();$('codes').hidden=true;}
+$('hideCodes').onclick=clearCodes;
+window.addEventListener('pagehide',clearCodes);
 $('logout').onclick=async()=>{
  try{await request(endpoint,{operation:'logout'});location.assign('/security');}catch(error){setFeedback(error.message);}
 };
 $('signOutAll').onclick=async()=>{
- if(!window.confirm('This also signs you out of other sites using the same Cloudflare Access team. Continue?'))return;
+ if(!$('signOutAll').dataset.native&&!window.confirm('This also signs you out of other sites using the same Cloudflare Access team. Continue?'))return;
  $('signOutAll').disabled=true;
  try{
   const result=await request('/api/signout',{});
-  if(result.redirect!=='/cdn-cgi/access/logout')throw Error('Could not verify the sign-out destination.');
+  if(!['/cdn-cgi/access/logout','/signed-out'].includes(result.redirect))throw Error('Could not verify the sign-out destination.');
   $('codes').querySelector('ul').replaceChildren();
-  $('qr').removeAttribute('src');
+  clearSetup();
   location.replace(result.redirect);
  }catch(error){setFeedback(error.message);$('signOutAll').disabled=false;}
 };

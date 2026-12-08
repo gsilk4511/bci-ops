@@ -28,7 +28,7 @@ export async function identity(req) {
   return {email, sub:String(payload.sub||''), issuer:team};
 }
 export async function authorizeMachinePerimeter(req,machineAudience,commonName){
-  if(mode!=='cloudflare'||!machineAudience||machineAudience===audience||!commonName)throw new Error('Agent Access policy is not configured');
+  if(!['cloudflare','native'].includes(mode)||!team.startsWith('https://')||!team.endsWith('.cloudflareaccess.com')||!machineAudience||machineAudience===audience||!commonName)throw new Error('Agent Access policy is not configured');
   const payload=await validatedAssertion(req,machineAudience);
   if(payload.email||payload.common_name!==commonName)throw new Error('Agent Access identity rejected');
 }

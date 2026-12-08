@@ -1,3 +1,4 @@
+import {bindTheme} from './modules/theme.js';
 import {rememberRefresh,consumeRefresh} from './modules/full-refresh.js';
 import {spendClockPage,wireMarketFeed} from './modules/spend-clock.js';
 import './modules/tactile-buttons.js';
@@ -64,24 +65,9 @@ if(isTestDocument){
  if($('#signOut'))$('#signOut').hidden=true;
 }
 const systemTheme=matchMedia('(prefers-color-scheme: dark)');
-let themeChoice;
-try{themeChoice=localStorage.getItem('bci-theme');}catch{}
-const themeOptions=['device','light','field','dark'];
-function applyTheme(){
- const choice=themeOptions.includes(themeChoice)?themeChoice:'device';
- const dark=choice==='dark'||choice==='device'&&systemTheme.matches;
- document.documentElement.dataset.theme=dark?'dark':'light';
- document.documentElement.dataset.field=String(choice==='field');
- themeToggle.textContent='Theme · '+({device:'Follow device',light:'BCI Classic',field:'Field',dark:'Dark'}[choice]);
- themeToggle.setAttribute('aria-label','Change theme. Current: '+themeToggle.textContent);
-}
-themeToggle.addEventListener('click',()=>{
- themeChoice=themeOptions[(themeOptions.indexOf(themeChoice||'device')+1)%themeOptions.length];
- try{localStorage.setItem('bci-theme',themeChoice);}catch{}
- applyTheme();
-});
-systemTheme.addEventListener?.('change',applyTheme);
-applyTheme();
+const applyTheme=bindTheme({root:document.documentElement,button:themeToggle,systemTheme,
+ getChoice:()=>localStorage.getItem('bci-theme'),setChoice:value=>localStorage.setItem('bci-theme',value)});
+
 const fmt=n=>new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'}).format(Number(n)||0);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const today=()=>{
@@ -493,7 +479,7 @@ document.addEventListener('click',async event=>{
 document.addEventListener('click',event=>{
  const button=event.target.closest('#signOut');
  if(!button||isTestDocument)return;
- modal('Sign out of BCI Operations?', '<p>On the hosted app this also signs you out of other sites using the same Cloudflare Access team.</p>', async()=>{
+ modal('Sign out of BCI Operations?', me?.nativeSignIn?'<p>This ends your BCI Operations session.</p>':'<p>On the hosted app this also signs you out of other sites using the same Cloudflare Access team.</p>', async()=>{
   const response=await fetch('/api/signout',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}',cache:'no-store'});
   if(!response.ok)throw Error('Sign-out did not complete. Try again.');
   const {redirect}=await response.json();
@@ -511,7 +497,7 @@ window.addEventListener?.('pageshow',event=>{
 
 function userForm(user){
  const options=[['tech','Technician'],['office','Office'],['admin','Administrator'],...(data.permissionProfiles||[]).map(p=>[p.id,p.name])];
- const contents=f('email','Cloudflare login email',{required:true,type:'email',value:user?.email})+
+ const contents=f('email',data.nativeLogin?'Work email':'Cloudflare login email',{required:true,type:'email',value:user?.email})+
   f('access','Access level',{select:options,value:user?.profileId||user?.role||'tech'})+
   f('active','Status',{select:[['true','Active'],['false','Disabled']],value:user?.active===false?'false':'true'});
  modal(user?'Edit teammate':'Authorize teammate',contents,x=>{
