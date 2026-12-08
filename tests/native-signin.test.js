@@ -4,6 +4,7 @@ import {createHmac,randomBytes} from 'node:crypto';
 import {makeNativeAuth,discardNativeAccount,invalidateNativeSessions,verifyNativeKey} from '../UserSecurity/native.js';
 import {revokeAccount} from '../UserSecurity/lifecycle.js';
 import {createAccountEmailChannel} from '../UserSecurity/email-channel.js';
+import {documentEmailSettings} from '../Server/document-email-settings.js';
 
 const owners=['chief@example.invalid','backup@example.invalid'];
 const crew='crew@example.invalid',pass='a synthetic BCI operations passphrase',newPass='a changed and long BCI passphrase';
@@ -141,27 +142,29 @@ test('email failure preserves credentials and the previous unredeemed link; old 
  assert.equal(await h.auth.session(admin),null);
 });
 
-test('account email shares invoice SMTP configuration and declines non-SMTP providers',async()=>{
+test('account mail uses only the selected approved invoice sender and recipient',async()=>{
  const sent=[];
- const env={BCI_WORK_ORDER_EMAIL_PROVIDER:'smtp',BCI_WORK_ORDER_EMAIL_ENABLED:'NO',
-  BCI_WORK_ORDER_SMTP_HOST:'smtp.example.invalid',BCI_WORK_ORDER_SMTP_PORT:'587',
-  BCI_WORK_ORDER_SMTP_USER:'test',BCI_WORK_ORDER_SMTP_PASSWORD:'synthetic',
-  BCI_WORK_ORDER_EMAIL_FROM:'invoice@example.invalid'};
- const createTransport=options=>{
-  assert.equal(options.host,env.BCI_WORK_ORDER_SMTP_HOST);
-  assert.deepEqual(options.auth,{user:env.BCI_WORK_ORDER_SMTP_USER,pass:env.BCI_WORK_ORDER_SMTP_PASSWORD});
-  assert.equal(options.requireTLS,true);assert.equal(options.tls.rejectUnauthorized,true);
-  return {sendMail:async message=>{sent.push(message);return {accepted:[message.to.address]};}};
- };
- const mail=createAccountEmailChannel(env,{createTransport});
+ const env={BCI_WORK_ORDER_EMAIL_PROVIDER:'microsoft365',BCI_WORK_ORDER_EMAIL_ENABLED:'NO',
+  BCI_DOCUMENT_EMAIL_SETTINGS:'on',BCI_WORK_ORDER_EMAIL_FROM:'invoice@example.invalid',
+  BCI_DOCUMENT_EMAIL_ALLOWED_SENDERS:'selected@example.invalid',
+  BCI_DOCUMENT_EMAIL_ALLOWED_OFFICES:'accounting@example.invalid'};
+ const transport=config=>config.BCI_WORK_ORDER_EMAIL_ENABLED==='YES'?{
+  sendPacket:async(fields,attachments)=>sent.push({fields,attachments,from:config.BCI_WORK_ORDER_EMAIL_FROM})
+ }:null;
+ const docs=documentEmailSettings(env,{mode:'required',owners},transport);
+ let state={documentEmail:{from:'selected@example.invalid',office:'accounting@example.invalid',enabled:false}};
+ const account=createAccountEmailChannel({loadMailer:()=>docs.accountMailer(state)});
  const url='https://ops.example.invalid/login#'+'A'.repeat(43);
- await mail.sendAccountLink(crew,'invite',url);
- assert.deepEqual(sent[0].envelope,{from:'invoice@example.invalid',to:[crew]});
- assert.ok(sent[0].text.includes(url));assert.ok(!sent[0].subject.includes('#'));
- assert.equal(sent[0].attachments,undefined);
- await assert.rejects(mail.sendAccountLink(crew,'totp','http://ops.example.invalid/login#'+'A'.repeat(43)));
- await assert.rejects(mail.sendAccountLink('other@example.invalid\r\nBCC:a@example.invalid','password',url));
- assert.throws(()=>createAccountEmailChannel({...env,BCI_WORK_ORDER_EMAIL_PROVIDER:'microsoft365'},{createTransport}),/invoice SMTP/);
- assert.throws(()=>createAccountEmailChannel({...env,BCI_WORK_ORDER_SMTP_PASSWORD:''},{createTransport}),/invoice SMTP/);
+ assert.equal(docs.view(state).mailer,null,'disabling documents does not disable account recovery');
+ await account.sendAccountLink(crew,'invite',url);
+ assert.equal(sent[0].from,'selected@example.invalid');
+ assert.deepEqual(Object.keys(sent[0].fields).sort(),['message','subject','to']);
+ assert.equal(sent[0].fields.to,crew);
+ assert.ok(sent[0].fields.message.includes(url));assert.ok(!sent[0].fields.subject.includes('#'));
+ assert.deepEqual(sent[0].attachments,[]);
+ await assert.rejects(account.sendAccountLink(crew,'totp','http://ops.example.invalid/login#'+'A'.repeat(43)));
+ await assert.rejects(account.sendAccountLink('elsewhere@example.invalid\r\nBCC:a@example.invalid','password',url));
+ state={documentEmail:{from:'unapproved@example.invalid'}};
+ await assert.rejects(account.sendAccountLink(crew,'password',url),/approved invoice/);
  assert.equal(sent.length,1);
 });

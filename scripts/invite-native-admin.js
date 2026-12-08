@@ -1,6 +1,7 @@
 import mariadb from 'mariadb';
 import {securityConfig} from '../UserSecurity/enrollment.js';
 import {createAccountEmailChannel} from '../UserSecurity/email-channel.js';
+import {documentEmailSettings} from '../Server/document-email-settings.js';
 import {makeSecurityStore} from '../UserSecurity/store.js';
 import {makeNativeAuth,verifyNativeKey} from '../UserSecurity/native.js';
 
@@ -16,13 +17,16 @@ const pool=mariadb.createPool({host:process.env.DB_HOST,port:Number(process.env.
 try{
  const store=await makeSecurityStore(pool);
  verifyNativeKey(await store.read(),security.key);
- const mail=createAccountEmailChannel(process.env);
+ const documentEmail=documentEmailSettings(process.env,security);
+ const state=await store.read();
+ if(!documentEmail.accountMailer(state))throw Error('The approved invoice mail connection is not configured for account email.');
+ const mail=createAccountEmailChannel({loadMailer:async()=>documentEmail.accountMailer(await store.read())});
  const auth=makeNativeAuth({store,key:security.key,owners:security.owners,
   lookupRole:async()=>address=>security.owners.includes(address)?'admin':null,
   sendLink:(address,purpose,token)=>mail.sendAccountLink(address,purpose,process.env.PUBLIC_ORIGIN+'/login#'+token)});
  const result=await auth.issue(null,'invite',email,{consoleBootstrap:true});
  if(!result.sent)throw Error(result.error||'Account email not sent.');
- console.log('Setup email accepted by SMTP. The link was not printed.');
+ console.log('Setup email accepted by the mail provider. The link was not printed.');
 }catch(error){
  console.error(error.sqlState?'MariaDB operation failed':error.message);
  process.exitCode=1;

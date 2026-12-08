@@ -127,7 +127,7 @@ if(securityStore){
  if(nativeMode)verifyNativeKey(startingSecurity,security.key);
  if(!nativeMode&&!requiredReady(startingSecurity,security))throw Error('User Security enforcement blocked: enroll and verify recovery for two independent protected administrators first');
 }
-const nativeMail=nativeMode?createAccountEmailChannel(process.env):null;
+const nativeMail=nativeMode?createAccountEmailChannel({loadMailer:async()=>documentEmail.accountMailer(await securityStore.read())}):null;
 const nativeAuth=nativeMode?makeNativeAuth({store:securityStore,key:security.key,owners:security.owners,
  lookupRole:async()=>{const snapshot=await load();return email=>email?roleFor(snapshot,{email}):null;},
  sendLink:(email,purpose,token)=>nativeMail.sendAccountLink(email,purpose,publicOrigin+'/login#'+token)}):null;

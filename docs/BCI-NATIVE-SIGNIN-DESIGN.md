@@ -10,8 +10,8 @@ a transport if desired; it is not an identity provider in native mode.
 
 1. An administrator authorizes the person and their existing role in Team,
    then issues an expiring, one-time enrollment invitation tied to that
-   specific account. Deliver a one-time link to the verified staff mailbox over the configured SMTP
-   relay; the login flow never sends login codes. No sign-in or URL log contains
+   specific account. Deliver a one-time link to the verified staff mailbox through the configured invoice mail
+   provider; the login flow never sends login codes. No sign-in or URL log contains
    the invitation secret.
 2. The invitee creates a passphrase and pairs a time-based authenticator.
    Display the QR and the same raw Base32 key below it with a **Copy setup key**
@@ -90,12 +90,15 @@ PUBLIC_ORIGIN=https://your-exact-staging-origin.example.org
 BCI_MFA_ENCRYPTION_KEY=<existing encrypted-state key, or new 32-byte key on a fresh database>
 ```
 
-Keep the invoice SMTP settings already configured on your deployment:
-`BCI_WORK_ORDER_SMTP_HOST`, `BCI_WORK_ORDER_SMTP_PORT`,
-`BCI_WORK_ORDER_SMTP_USER`, `BCI_WORK_ORDER_SMTP_PASSWORD`, and
-`BCI_WORK_ORDER_EMAIL_FROM`. The mail provider must be `smtp` (the default).
-Native invitations, password resets, and authenticator resets reuse that
-connection and sender; they do not use a second set of SMTP values or Graph.
+Leave the existing invoice mail provider and credentials unchanged. Native
+account email shares the approved invoice **sender** and works with either
+`BCI_WORK_ORDER_EMAIL_PROVIDER=microsoft365` (Microsoft Graph) or `smtp`.
+If an approved sender is selected in User Security, account email uses that
+selection. Office invoice recipients are never copied on account emails;
+each message goes only to the selected Team address. No new mail credentials,
+Entra application, or Microsoft sign-in are needed. A mail configuration
+problem prevents invitations and resets from sending but does not block
+startup or password-plus-authenticator sign-in for enrolled users.
 `BCI_WORK_ORDER_EMAIL_ENABLED` still controls document sending only.
 Keep `BCI_SIGNIN_EMAIL` off: native sign-in does not send login codes. Only use this mode
 over HTTPS with the origin restricted to the intended proxy. The private
@@ -124,4 +127,4 @@ after proving a fresh authenticator code. If both factors are lost, use a separa
 procedure rather than chaining the resets to bypass both factors.
 
 Do not switch the live host or remove its Access policy until the staging
-checks above pass with the actual TLS proxy, SMTP relay and MariaDB.
+checks above pass with the actual TLS proxy, mail provider and MariaDB.

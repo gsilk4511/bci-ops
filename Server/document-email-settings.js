@@ -14,6 +14,15 @@ export function documentEmailSettings(env,security,transport=workOrderMailTransp
  const fingerprint=createHash('sha256').update(JSON.stringify([provider,initialFrom,initialOffice,senders,offices,env.BCI_WORK_ORDER_EMAIL_ENABLED])).digest('hex');
  const mailers=new Map();
  const fallback=transport(env);
+ function mailerFor(from){
+  if(!senders.includes(from))return null;
+  if(!mailers.has(from))mailers.set(from,transport({...env,BCI_WORK_ORDER_EMAIL_ENABLED:'YES',BCI_WORK_ORDER_EMAIL_FROM:from}));
+  return mailers.get(from);
+ }
+ // Account mail shares the approved sender and transport, not invoice delivery controls or recipients.
+ function accountMailer(state){
+  return mailerFor(managed?(state?.documentEmail?.from??initialFrom):initialFrom);
+ }
  function view(state){
   if(!managed)return {mailer:fallback,office:mailAddress(env.BCI_OFFICE_INVOICE_EMAIL),revision:null};
   const saved=state?.documentEmail;
@@ -21,10 +30,9 @@ export function documentEmailSettings(env,security,transport=workOrderMailTransp
   const office=saved?.office??initialOffice;
   const enabled=saved?.enabled??(env.BCI_WORK_ORDER_EMAIL_ENABLED==='YES');
   const approvedFrom=senders.includes(from);
-  if(enabled&&approvedFrom&&!mailers.has(from))mailers.set(from,transport({...env,BCI_WORK_ORDER_EMAIL_ENABLED:'YES',BCI_WORK_ORDER_EMAIL_FROM:from}));
   return {
    from:approvedFrom?from:'', office:offices.includes(office)?office:'', enabled,
-   mailer:enabled&&approvedFrom?mailers.get(from):null,revision:fingerprint+':'+(saved?.revision||'default')
+   mailer:enabled&&approvedFrom?mailerFor(from):null,revision:fingerprint+':'+(saved?.revision||'default')
   };
  }
  function describe(state){
@@ -42,13 +50,12 @@ export function documentEmailSettings(env,security,transport=workOrderMailTransp
    (from!==''&&!senders.includes(from))||(enabled&&!senders.includes(from))||
    (office!==''&&!offices.includes(office)))return {status:400,error:'Select approved mailboxes.'};
   if(enabled){
-   if(!mailers.has(from))mailers.set(from,transport({...env,BCI_WORK_ORDER_EMAIL_ENABLED:'YES',BCI_WORK_ORDER_EMAIL_FROM:from}));
-   if(!mailers.get(from))return {status:400,error:'Configure the outbound credentials on the server before enabling email.'};
+   if(!mailerFor(from))return {status:400,error:'Configure the outbound credentials on the server before enabling email.'};
   }
   state.documentEmail={enabled,from,office,revision:randomUUID()};
   audit(state,'document-email-settings-changed',user.email,Date.now(),
    (enabled?'enabled':'disabled')+'; from '+(from||'none')+'; office '+(office||'none'));
   return {status:200,settings:describe(state)};
  }
- return {managed,view,describe,allowed,change};
+ return {managed,view,describe,allowed,change,accountMailer};
 }

@@ -1,4 +1,4 @@
-import {invoiceSmtpConnection,mailAddress} from '../Server/smtp-transport.js';
+import {mailAddress} from '../Server/smtp-transport.js';
 
 const domain=/^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$/i;
 function isAddress(value){
@@ -43,25 +43,22 @@ export async function createEmailChannel(env=process.env,{createTransport}={}){
  });
 }
 
-export function createAccountEmailChannel(env=process.env,{createTransport}={}){
- let smtp;
- try{smtp=invoiceSmtpConnection(env,createTransport);}catch{}
- if(!smtp)throw Error('Set up the existing invoice SMTP connection before enabling native account email.');
- const {from,transport}=smtp;
+export function createAccountEmailChannel({loadMailer}){
  return Object.freeze({
   async sendAccountLink(email,purpose,url){
-   const subject={invite:'Set up your BCI Operations account',password:'Reset your BCI Operations password',totp:'Reset your BCI Operations authenticator'}[purpose];
-   if(!subject||typeof email!=='string'||mailAddress(email)!==email||typeof url!=='string'||!/^https:\/\/[^\s]+\/login#[A-Za-z0-9_-]{43}$/.test(url))
+   const templates={
+    invite:['Set up your BCI Operations account','Choose a passphrase and set up your authenticator.','24 hours'],
+    password:['Reset your BCI Operations password','Choose a new passphrase and verify your current authenticator.','30 minutes'],
+    totp:['Reset your BCI Operations authenticator','Enter your current passphrase and set up a new authenticator.','30 minutes']
+   };
+   if(!Object.hasOwn(templates,purpose)||typeof email!=='string'||mailAddress(email)!==email||
+    typeof url!=='string'||!/^https:\/\/[^\s]+\/login#[A-Za-z0-9_-]{43}$/.test(url))
     throw Error('Unable to send BCI account email.');
-   const instructions=purpose==='invite'?'Choose a passphrase and set up your authenticator.':
-    purpose==='password'?'Choose a new passphrase and verify your current authenticator.':
-    'Enter your current passphrase and set up a new authenticator.';
-   try{
-    const result=await transport.sendMail({from:{name:'BCI Operations',address:from},to:{address:email},
-     envelope:{from,to:[email]},subject,
-     text:instructions+'\n\n'+url+'\n\nThis single-use link expires in '+(purpose==='invite'?'24 hours':'30 minutes')+'. If you did not expect this email, contact your BCI administrator. Do not forward it.'});
-    if(result.accepted?.length!==1||String(result.accepted[0]).toLowerCase()!==email.toLowerCase())throw Error();
-   }catch{throw Error('Unable to send BCI account email.');}
+   const [subject,instructions,ttl]=templates[purpose];
+   const mailer=await loadMailer();
+   if(!mailer)throw Error('The approved invoice mail connection is not configured for account email.');
+   await mailer.sendPacket({to:email,subject,
+    message:instructions+'\n\n'+url+'\n\nThis single-use link expires in '+ttl+'. If you did not expect this email, contact your BCI administrator. Do not forward it.'},[]);
   }
  });
 }
