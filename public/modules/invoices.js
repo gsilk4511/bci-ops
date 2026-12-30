@@ -1,6 +1,7 @@
+import {checkHelcim,openHelcim} from './helcim-checkout.js';
 import {entryCharge} from './work-entry-charge.js';
 import {readyForProgress} from './project-billing.js';
-import {openPreparedInvoice,data,can,esc,fmt,head,table,bill,project,projectLabel,customer,billingName,openProjectInvoice,printDocument,invoiceDocument,modal,f,send} from '../app.js';
+import {openPreparedInvoice,data,can,esc,fmt,head,table,bill,project,projectLabel,customer,billingName,openProjectInvoice,printDocument,invoiceDocument,modal,f,send,reload,show,practiceMode} from '../app.js';
 
 function recordedInvoices(){
  const groups=new Map();
@@ -22,6 +23,46 @@ function recordedInvoices(){
 }
 const control=(action,id,label)=>`<button class="secondary small" data-invoice-action="${action}" data-order="${esc(id)}">${label}</button>`;
 
+function helcimReceipt(order){
+ const transactionId=!practiceMode&&data.helcim?.invoices?.[order.id]?.transactionId;
+ return transactionId?'<small class="inlinehint">Helcim transaction '+esc(transactionId)+'</small>':'';
+}
+
+function paymentControls(order){
+ if(!can('invoice.pay')||order.invoice.status==='paid')return '';
+ const helcim=!practiceMode&&data.helcim;
+ const checkout=helcim?.invoices?.[order.id];
+ if(checkout?.status==='open'){
+  return (helcim.enabled&&Date.now()<checkout.expiresAt?control('helcim',order.id,'Resume Helcim checkout'):'')+
+   control('helcim-check',order.id,'Check Helcim payment');
+ }
+ return control('pay',order.id,'Record payment')+
+  (helcim?.enabled&&checkout?.due>0?control('helcim',order.id,'Pay '+fmt(checkout.due)+' with Helcim'):'');
+}
+
+async function paymentUpdate(result,finished,error){
+ try{await reload();}catch{
+  show('Refresh the invoice to check its payment status.',true);
+  return;
+ }
+ if(error)return show(error.message,true);
+ if(result.status==='paid')return show('Helcim payment recorded. Transaction '+result.transactionId);
+ if(result.status==='available')return show('The Helcim checkout expired without a payment.');
+ if(finished)return show('Helcim reported a payment. Use Check Helcim payment to confirm it before retrying.',true);
+ show('No payment confirmed yet. You can resume the checkout while it is open.');
+}
+
+async function helcimAction(button,order){
+ button.disabled=true;
+ try{
+  if(button.dataset.invoiceAction==='helcim-check')await paymentUpdate(await checkHelcim(order.id));
+  else await openHelcim(order.id,data.helcim.invoices[order.id].due,paymentUpdate);
+ }catch(error){
+  try{await reload();}catch{/* Keep the current invoice visible. */}
+  show(error.message,true);
+ }finally{button.disabled=false;}
+}
+
 export function invoicesPage(){
  const drafts=data.projectInvoiceDrafts||[];
  const preparedIds=new Set(drafts.flatMap(draft=>draft.workorderIds));
@@ -38,8 +79,8 @@ export function invoicesPage(){
    return `<tr><td>${esc(projectLabel(parent))}</td><td>${esc(order.title)}</td><td>${fmt(bill(order).total)}</td><td>${can('invoice.group')?control('create',order.id,'Create invoice'):''}</td></tr>`;
   }))+'</section><section class="panel"><h2>Recorded invoices</h2>'+
   table(['QuickBooks #','Billing client','Total','Paid','Balance',''],rows.map(({first,invoice,total,paid})=>
-   `<tr><td>${esc(invoice.number)}</td><td>${esc(invoice.customer)}</td><td>${fmt(total)}</td><td>${fmt(paid)}</td><td>${fmt(Math.max(0,total-paid))}</td>
-   <td>${control('print',first.id,'Preview / Print PDF')}${can('invoice.pay')&&first.invoice.status!=='paid'?control('pay',first.id,'Record payment'):''}</td></tr>`))+'</section>';
+   `<tr><td>${esc(invoice.number)}${helcimReceipt(first)}</td><td>${esc(invoice.customer)}</td><td>${fmt(total)}</td><td>${fmt(paid)}</td><td>${fmt(Math.max(0,total-paid))}</td>
+   <td>${control('print',first.id,'Preview / Print PDF')}${paymentControls(first)}</td></tr>`))+'</section>';
 }
 
 document.addEventListener('click',event=>{
@@ -53,6 +94,8 @@ document.addEventListener('click',event=>{
  const row=recordedInvoices().find(item=>item.first.id===order.id);
  if(!row)return;
  if(button.dataset.invoiceAction==='print')return printDocument(invoiceDocument(row.invoice));
+ if(['helcim','helcim-check'].includes(button.dataset.invoiceAction)&&can('invoice.pay')&&!practiceMode)
+  return helcimAction(button,order);
  if(button.dataset.invoiceAction==='pay'&&can('invoice.pay'))return modal('Record QuickBooks payment',
   f('amount','Amount received',{type:'number',step:'0.01',min:0.01,required:true,value:Math.max(0,row.total-row.paid).toFixed(2)}),
   values=>send('invoice.pay',{...values,workorderId:order.id}));

@@ -52,6 +52,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {renderPreparedInvoice} from './invoice-packet-pdf.js';
+import {canUseHelcim,createHelcim,helcimInvoiceStatuses} from './helcim.js';
 import {invoiceHandoffText} from '../public/modules/invoice-handoff-text.js';
 import {officeHandoffRevision} from '../public/modules/invoice-office-readiness.js';
 import { seed, applyAction, currentInvoiceDraft, moneyStats, moneyWorkOrderRows, crewSummary } from '../Models/lib.js';
@@ -229,6 +230,19 @@ async function writeState(write){
   try {await conn.beginTransaction();const rows=await conn.query('SELECT state_json FROM pilot_state WHERE id=1 FOR UPDATE');const next=parseStoredState(rows[0].state_json);const result=await write(next,conn);await conn.execute('UPDATE pilot_state SET state_json=?, updated_at=CURRENT_TIMESTAMP WHERE id=1',[JSON.stringify(next)]);await conn.commit();return result;}
   catch(e){await conn.rollback();throw e;}finally{conn.release();}
 }
+const helcimToken=process.env.BCI_HELCIM_API_TOKEN?.trim();
+const helcim=helcimToken?createHelcim(helcimToken,{
+ load,transact:write=>enqueue(()=>writeState(write)),
+ authorize(latest,user,workorderId){
+  const role=roleFor(latest,user);
+  const access=effectiveAccess(latest,user,role);
+  if(!role||!canUseHelcim(access.permissions))throw Error('Invoice payment access required.');
+  const actor=recordPrincipal(latest,user,role,access.permissions,access.recordScopes);
+  authorizeRecordAction(latest,actor,'invoice.pay',{workorderId});
+  return actor;
+ }
+}):null;
+
 // Network requests run outside the database lock. A page and its cursor
 // commit together, with a cursor check to handle concurrent workers.
 function syncMailbox(){
@@ -620,6 +634,16 @@ const server=http.createServer(async(req,res)=>{
     const {mailer:workOrderMail,office:invoiceOffice,revision:mailRevision}=documentMail;
     const principal=recordPrincipal(current,user,role,permissions,recordScopes);
     const scoped=scopeState(current,principal);
+    if(url.pathname==='/api/helcim/checkout'||url.pathname==='/api/helcim/check'){
+      if(req.method!=='POST')return response(res,405,{error:'Method not allowed'});
+      if(preview||!canUseHelcim(permissions))return response(res,403,{error:'Invoice payment access required.'});
+      if(!helcim)return response(res,503,{error:'Helcim payments are unavailable. Check the server configuration.'});
+      const {workorderId,amount}=await securityBody(req,{allowLocalOrigin:true});
+      if(typeof workorderId!=='string'||!workorderId||workorderId.length>120)
+       return response(res,400,{error:'Work order required.'});
+      const result=url.pathname.endsWith('/checkout')?await helcim.start(user,workorderId,amount):await helcim.check(user,workorderId);
+      return response(res,200,result);
+    }
     if(url.pathname==='/api/invoice-packet'||url.pathname==='/api/invoice-office-email'){
       const sending=url.pathname==='/api/invoice-office-email';
       if(req.method!==(sending?'POST':'GET'))return response(res,405,{error:'Method not allowed'});
@@ -882,7 +906,9 @@ const server=http.createServer(async(req,res)=>{
       exposed.workorders=staffTechnicianIcons(current,principal,exposed.workorders);
       const fleet=vehiclesView(current,principal);
       exposed.calendar=calendarView(current,scoped,principal,fleet);
-      return response(res,200,{...exposed,workOrderEmail:role==='admin'&&!preview?{enabled:!!workOrderMail,from:workOrderMail?.from}:undefined,
+      const helcimAccess=!preview&&(helcim||current.helcimCheckouts?.length)&&canUseHelcim(permissions);
+      return response(res,200,{...exposed,helcim:helcimAccess?{enabled:Boolean(helcim),invoices:helcimInvoiceStatuses(current,exposed.workorders)}:undefined,
+        workOrderEmail:role==='admin'&&!preview?{enabled:!!workOrderMail,from:workOrderMail?.from}:undefined,
         invoiceOfficeEmail:!preview&&permissions.includes('invoice.group')?{enabled:Boolean(workOrderMail&&invoiceOffice),to:invoiceOffice,from:workOrderMail?.from,revision:mailRevision||undefined}:undefined,warehouseFieldPurchases:warehouseFieldPurchases(current,scoped,principal),teamAccess:role==='admin'?Object.fromEntries([...new Set([user.email,...(current.users||[]).map(member=>member.email),...(preview?[]:(process.env.BCI_ADMIN_EMAILS||'').split(',').map(email=>email.trim().toLowerCase()).filter(Boolean))])].map(email=>{
           const account={email};
           const effectiveRole=preview&&email===previewEmail?role:roleFor(current,account);
@@ -1022,7 +1048,9 @@ const server=http.createServer(async(req,res)=>{
     let body;try{body=await fs.readFile(file);}catch(e){if(e.code==='ENOENT')return response(res,404,{error:'Not found'});throw e;}
     if(rel==='index.html')body=body.toString('utf8').replace('{{BCI_RELEASE}}',release).replace('{{BCI_SECURITY_LINK}}',securityStore&&!previewPage?'<a href="/security">User Security</a>':'');
     if(rel==='estimator-tools/BCI-Takeoff-Lab.html')res.setHeader('content-disposition','attachment; filename="BCI-Takeoff-Lab.html"');
-    res.writeHead(200,{'content-type':mime[path.extname(file)]||'application/octet-stream','cache-control':'no-store','x-content-type-options':'nosniff','referrer-policy':'no-referrer','x-frame-options':'DENY','content-security-policy':"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"});
+    const allowCheckout=rel==='index.html'&&!previewPage&&helcim&&canUseHelcim(permissions);
+    const paymentCsp=allowCheckout?' https://secure.helcim.app/helcim-pay/services/start.js; frame-src https://secure.helcim.app':'';
+    res.writeHead(200,{'content-type':mime[path.extname(file)]||'application/octet-stream','cache-control':'no-store','x-content-type-options':'nosniff','referrer-policy':'no-referrer','x-frame-options':'DENY','content-security-policy':"default-src 'self'; script-src 'self'"+paymentCsp+"; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"});
     return res.end(req.method==='HEAD'?undefined:body);
   }catch(e){
     if(e.sqlState||e.errno||e.code?.startsWith('ER_')){

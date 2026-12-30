@@ -59,3 +59,26 @@ recorded invoice group.
 
 The update uses the existing application schema and deployment environment.
 Test with a completed pay period and a multi-work-order project before live use.
+
+### Helcim card payments
+
+Set `BCI_HELCIM_API_TOKEN` in the app's server environment to enable card
+checkout. Create a Helcim API access configuration with HelcimPay checkout
+and read access to card transactions. Add the BCI Ops HTTPS origin to the
+allowed checkout URLs in Helcim, set `PUBLIC_ORIGIN` to that same origin, and
+recreate the app container so it reads the updated environment.
+
+In **Invoices → Recorded invoices**, select **Pay with Helcim** to open
+checkout for the full remaining USD balance. A successful checkout is
+recorded against the invoice after BCI verifies the purchase with Helcim.
+If checkout closes early or BCI cannot confirm the result, use **Check
+Helcim payment**. An unpaid checkout can be resumed for up to 60 minutes.
+After expiration and a five-minute verification window, checking an invoice
+with no approved payment releases it for a new payment. If Helcim reports
+unexpected activity, review the BCI reference in Helcim before retrying.
+
+Use a Helcim developer test account and an HTTPS staging origin to verify
+checkout, payment reconciliation, and permissions before configuring the
+live token. Enter the recorded payment in QuickBooks through the existing
+office workflow. Refunds and chargebacks are handled in Helcim and reconciled
+manually.

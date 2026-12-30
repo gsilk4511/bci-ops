@@ -17,6 +17,7 @@ export function visibleState(current,role,permissions) {
  delete state.dashboardLayouts;
  delete state.profileViews;
  delete state.calendarWorkspace;
+ delete state.helcimCheckouts;
  delete state.materialDrafts;
  delete state.workorderReceiptData;
  delete state.warehousePatchReceipts;
