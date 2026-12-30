@@ -23,8 +23,8 @@ export function workOrderMailTransport(env=process.env,createTransport=x=>nodema
  const {transport}=smtp;
  async function sendPacket(fields,attachments){
   const result=await transport.sendMail({from:{name:'BCI ELITE',address:from},to:{address:fields.to},
-   envelope:{from,to:[fields.to]},subject:fields.subject,text:fields.message,
-   attachments:attachments.map(({filename,content})=>({filename,content,contentType:'application/pdf'}))});
+   envelope:{from,to:[fields.to]},subject:fields.subject,text:fields.message,html:fields.html,
+   attachments:attachments.map(({filename,content,contentType='application/pdf',cid})=>({filename,content,contentType,...(cid?{cid}:{})}))});
   if(result.accepted?.length!==1||String(result.accepted[0]).toLowerCase()!==fields.to.toLowerCase())throw Error('Mailbox did not confirm acceptance.');
  }
  return {from,sendPacket,send:(fields,pdf,filename)=>sendPacket(fields,[{filename,content:pdf}])};

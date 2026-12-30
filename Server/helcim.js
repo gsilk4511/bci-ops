@@ -14,6 +14,8 @@ function checkoutFor(state,key){
 }
 
 function checkoutStatus(checkout){
+ if(checkout?.kind==='hosted')return {status:checkout.status,kind:checkout.kind,reference:checkout.reference,
+  email:checkout.email&&{status:checkout.email.status,id:checkout.email.id,to:checkout.email.to,at:checkout.email.at}};
  if(checkout?.status==='paid')return {status:'paid',transactionId:checkout.transactionId};
  if(checkout?.status==='open')return {status:'open',expiresAt:checkout.expiresAt};
  return {status:'available'};
@@ -51,6 +53,7 @@ export function createHelcim(token,{load,transact,authorize,request=fetch,now=Da
  }
 
  function resume(checkout,account){
+  if(checkout.kind==='hosted')throw Error('This invoice already has a customer payment link.');
   if(account.due!==checkout.amount||account.order.invoice.status==='paid')
    throw Error('The balance changed. Check the Helcim payment before opening checkout.');
   if(now()>=checkout.expiresAt)throw Error('The checkout expired. Check the Helcim payment first.');
@@ -95,7 +98,7 @@ export function createHelcim(token,{load,transact,authorize,request=fetch,now=Da
   const state=await load();
   const {account}=accountFor(state,user,workorderId);
   const checkout=checkoutFor(state,account.key);
-  if(checkout?.status!=='open')return checkoutStatus(checkout);
+  if(checkout?.status!=='open'||checkout.kind==='hosted')return checkoutStatus(checkout);
   const allowExpiry=now()>=checkout.expiresAt+reconciliationGrace;
   const rows=await api('card-transactions?'+new URLSearchParams({invoiceNumber:checkout.reference,limit:'100'}));
   if(!Array.isArray(rows)||rows.length>=100||rows.some(row=>row?.invoiceNumber!==checkout.reference))
@@ -118,7 +121,7 @@ export function createHelcim(token,{load,transact,authorize,request=fetch,now=Da
      !updated.orders.some(order=>order.invoice.status!=='paid'))
      throw Error('Payment received. Review Helcim transaction '+transactionId+' before making any further payment.');
     if(updated.order.invoice.status==='paid')updated.order=updated.orders.find(order=>order.invoice.status!=='paid');
-    recordInvoicePayment(latest,updated,pending.amount,transactionId);
+    recordInvoicePayment(latest,updated,pending.amount,'transaction '+transactionId);
     pending.status='paid';
     pending.transactionId=transactionId;
     pending.paidAt=now();
@@ -131,5 +134,5 @@ export function createHelcim(token,{load,transact,authorize,request=fetch,now=Da
   });
  }
 
- return {start,check};
+ return {start,check,api};
 }

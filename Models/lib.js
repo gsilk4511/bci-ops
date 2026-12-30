@@ -121,7 +121,7 @@ export function invoicePaymentAccount(state,workorderId){
  return {order,orders,due,dueFor,key:groupId?'group:'+groupId:'order:'+order.id};
 }
 
-export function recordInvoicePayment(state,account,value,helcimId){
+export function recordInvoicePayment(state,account,value,helcimReference){
  const {order,orders,due,dueFor}=account;
  if(order.invoice.status==='paid')throw Error('Open invoice required');
  const payment=money(pos(value,'Payment amount'));
@@ -135,7 +135,7 @@ export function recordInvoicePayment(state,account,value,helcimId){
  if(payment===due)for(const item of orders){
   item.invoice.status='paid';item.invoice.paidAt=now();item.status='paid';
  }
- event(state,'invoice.pay',order.id,helcimId?'Helcim transaction '+helcimId+' confirmed: '+payment:'Payment confirmed: '+payment);
+ event(state,'invoice.pay',order.id,helcimReference?'Helcim '+helcimReference+' confirmed: '+payment:'Payment confirmed: '+payment);
  return order.invoice;
 }
 
@@ -674,13 +674,16 @@ export function applyAction(state, action, data={}, actor={email:'system'}) {
       event(state,action,draft.id,draft.reference);result={id:draft.id,reference:draft.reference};break;
     }
     case 'invoice.link':
+    case 'invoice.issue':
     case 'invoice.discard': {
       const draft=find(activeInvoiceDrafts(state),data.id,'BCI invoice');
       if(draft.handoff?.status==='sending')throw Error('The office email is still being sent.');
-      if(action==='invoice.link'){
+      if(action!=='invoice.discard'){
         const plan=currentInvoiceDraft(state,draft,actor);
         validateNoDraft(state,plan.orders,draft.id);
-        result=commitProjectInvoice(state,plan,text(data.number,'QuickBooks invoice number',80),actor,draft.id);
+        const issued=action==='invoice.issue';
+        result=commitProjectInvoice(state,plan,issued?draft.reference:text(data.number,'QuickBooks invoice number',80),actor,draft.id);
+        if(issued)result.issuedByBCI=true;
         result.bciReference=draft.reference;
         if(draft.handoff)result.officeHandoff=structuredClone(draft.handoff);
       }else{

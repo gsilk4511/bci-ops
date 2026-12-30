@@ -17,10 +17,10 @@ function loadCheckout(){
  return script;
 }
 
-async function request(operation,workorderId,amount){
+async function request(operation,workorderId,details={}){
  const response=await fetch('/api/helcim/'+operation,{
   method:'POST',headers:{'Content-Type':'application/json'},
-  body:JSON.stringify({workorderId,amount})
+  body:JSON.stringify({workorderId,...details})
  });
  const result=await response.json().catch(()=>({}));
  if(!response.ok)throw Error(result.error||'Could not reach BCI Operations. Refresh and check the Helcim payment.');
@@ -31,12 +31,16 @@ export function checkHelcim(workorderId){
  return request('check',workorderId);
 }
 
+export function emailHelcimInvoice(workorderId,details){
+ return request('email-invoice',workorderId,details);
+}
+
 export async function openHelcim(workorderId,amount,onUpdate){
  if(active)return;
  active=true;
  try{
   await loadCheckout();
-  const result=await request('checkout',workorderId,amount);
+  const result=await request('checkout',workorderId,{amount});
   if(result.status==='paid'){
    active=false;
    return await onUpdate(result);

@@ -174,8 +174,8 @@ export function authorizeRecordAction(state,actor,action,data={}) {
    ensure('projects',data.projectId);
    if(limited(actor,'invoices') || rows(state,'workorders').some(order=>order.projectId===data.projectId&&!rows(scoped,'workorders').some(row=>row.id===order.id)))deny();
  }
- if(['invoice.group','invoice.prepare','invoice.link','invoice.discard'].includes(action)){
-   if(['invoice.link','invoice.discard'].includes(action)){
+ if(['invoice.group','invoice.prepare','invoice.link','invoice.issue','invoice.discard'].includes(action)){
+   if(['invoice.link','invoice.issue','invoice.discard'].includes(action)){
     const draft=(scoped.projectInvoiceDrafts||[]).find(row=>row.id===data.id);
     if(!draft)deny();
     data=draft.options;
@@ -223,7 +223,7 @@ export function assignRecord(state,actor,data={}) {
 }
 
 export function stampRecordOwner(action,data,state,result,actor) {
- const area={'customer.create':'customers','project.create':'projects','workorder.create':'workorders','estimate.create':'estimates','invoice.group':'invoices','invoice.link':'invoices','staff.internal':'workorders'}[action];
+ const area={'customer.create':'customers','project.create':'projects','workorder.create':'workorders','estimate.create':'estimates','invoice.group':'invoices','invoice.link':'invoices','invoice.issue':'invoices','staff.internal':'workorders'}[action];
  if(area&&result?.id){
    const target=rows(state,area).find(row=>row.id===result.id);
    if(target&&!target.createdBy)target.createdBy=actor.email;

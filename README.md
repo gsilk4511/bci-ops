@@ -82,3 +82,26 @@ checkout, payment reconciliation, and permissions before configuring the
 live token. Enter the recorded payment in QuickBooks through the existing
 office workflow. Refunds and chargebacks are handled in Helcim and reconciled
 manually.
+
+### Email customers an invoice with online payment
+
+Configure the existing BCI document email sender (SMTP or Microsoft 365).
+The Helcim API configuration also needs invoice read and write access. Set
+`BCI_HELCIM_INVOICE_ORIGIN` to the HTTPS merchant subdomain from **View
+Online** on a Helcim invoice, such as `https://your-business.myhelcim.com`.
+Keep the API token and merchant origin for the same account.
+
+Open a prepared BCI invoice and choose **Issue BCI Invoice** to use its BCI
+number. An invoice already linked to a QuickBooks number can use the same
+customer email flow. Under **Recorded invoices**, select **Email invoice
+with payment link**, review the billing address and balance, and send.
+The email attaches the BCI PDF and opens the customer's Helcim-hosted
+invoice from the **Pay Invoice** button. Available payment methods are
+configured in the Helcim merchant account.
+
+BCI checks open emailed invoices in the background and applies the
+balance once Helcim reports the matching invoice paid. Use **Check
+Helcim payment** to check immediately. A resend reuses the same Helcim
+invoice. Review a failed, cancelled, or refunded payment in Helcim before
+collecting another payment. Test invoice creation, delivery, checkout,
+and reconciliation on a Helcim developer account before going live.
