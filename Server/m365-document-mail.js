@@ -50,10 +50,11 @@ export function microsoft365DocumentMail(env,from,request=fetch){
    method:'POST',redirect:'error',signal:AbortSignal.timeout(15000),
    headers:{Authorization:'Bearer '+bearer,'Content-Type':'application/json'},
    body:JSON.stringify({message:{
-    subject:fields.subject,body:{contentType:'Text',content:fields.message},
+    subject:fields.subject,body:fields.html?{contentType:'HTML',content:fields.html}:{contentType:'Text',content:fields.message},
     toRecipients:[{emailAddress:{address:fields.to}}],
-    attachments:attachments.map(({filename,content})=>({
-     '@odata.type':'#microsoft.graph.fileAttachment',name:filename,contentType:'application/pdf',contentBytes:content.toString('base64')
+    attachments:attachments.map(({filename,content,contentType='application/pdf',cid})=>({
+     '@odata.type':'#microsoft.graph.fileAttachment',name:filename,contentType,contentBytes:content.toString('base64'),
+     ...(cid?{contentId:cid,isInline:true}:{})
     }))
    }})
   });

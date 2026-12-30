@@ -111,6 +111,34 @@ export function invoiceFor(state, wo) {
   const total = internalOrder(state,wo)&&!wo.invoice?0:money(gross-(wo.invoice?.depositCredit||0));
   return {time, materials, travel, total, directCost:cost, grossProfit:money(total-cost), reserve:money(Math.max(total-cost,0)*state.meta.reserveRate/100)};
 }
+export function invoicePaymentAccount(state,workorderId){
+ const order=woFor(state,workorderId);
+ if(!order.invoice)throw Error('Recorded invoice required');
+ const groupId=order.invoice.groupId;
+ const orders=groupId?state.workorders.filter(item=>item.invoice?.groupId===groupId):[order];
+ const dueFor=item=>Math.max(0,money(invoiceFor(state,item).total-(Number(item.invoice.amountPaid)||0)));
+ const due=money(orders.reduce((sum,item)=>sum+dueFor(item),0));
+ return {order,orders,due,dueFor,key:groupId?'group:'+groupId:'order:'+order.id};
+}
+
+export function recordInvoicePayment(state,account,value,helcimReference){
+ const {order,orders,due,dueFor}=account;
+ if(order.invoice.status==='paid')throw Error('Open invoice required');
+ const payment=money(pos(value,'Payment amount'));
+ if(payment<=0||payment>due)throw Error('Payment exceeds outstanding balance or rounds to zero');
+ let remaining=payment;
+ for(const item of orders){
+  const applied=Math.min(dueFor(item),remaining);
+  remaining=money(remaining-applied);
+  item.invoice.amountPaid=money((Number(item.invoice.amountPaid)||0)+applied);
+ }
+ if(payment===due)for(const item of orders){
+  item.invoice.status='paid';item.invoice.paidAt=now();item.status='paid';
+ }
+ event(state,'invoice.pay',order.id,helcimReference?'Helcim '+helcimReference+' confirmed: '+payment:'Payment confirmed: '+payment);
+ return order.invoice;
+}
+
 // Money tab only: project totals are the sum of the scoped work orders, not
 // an additional ledger line. No approval, closeout, or billing state is written.
 export function moneyWorkOrderRows(state){
@@ -646,13 +674,16 @@ export function applyAction(state, action, data={}, actor={email:'system'}) {
       event(state,action,draft.id,draft.reference);result={id:draft.id,reference:draft.reference};break;
     }
     case 'invoice.link':
+    case 'invoice.issue':
     case 'invoice.discard': {
       const draft=find(activeInvoiceDrafts(state),data.id,'BCI invoice');
       if(draft.handoff?.status==='sending')throw Error('The office email is still being sent.');
-      if(action==='invoice.link'){
+      if(action!=='invoice.discard'){
         const plan=currentInvoiceDraft(state,draft,actor);
         validateNoDraft(state,plan.orders,draft.id);
-        result=commitProjectInvoice(state,plan,text(data.number,'QuickBooks invoice number',80),actor,draft.id);
+        const issued=action==='invoice.issue';
+        result=commitProjectInvoice(state,plan,issued?draft.reference:text(data.number,'QuickBooks invoice number',80),actor,draft.id);
+        if(issued)result.issuedByBCI=true;
         result.bciReference=draft.reference;
         if(draft.handoff)result.officeHandoff=structuredClone(draft.handoff);
       }else{
@@ -677,23 +708,11 @@ export function applyAction(state, action, data={}, actor={email:'system'}) {
       wo.invoice={status:'sent',number,sentAt:now(),amountPaid:0,paidAt:null};wo.status='invoiced';event(state,action,wo.id,wo.invoice.number);result=wo.invoice;break;
     }
     case 'invoice.pay': {
-      const wo=woFor(state,data.workorderId);
-      if (!wo.invoice || wo.invoice.status==='paid') throw new Error('Open invoice required');
-      const orders=wo.invoice.groupId?state.workorders.filter(w=>w.invoice?.groupId===wo.invoice.groupId):[wo];
-      const totalDue=money(orders.reduce((sum,w)=>sum+Math.max(0,invoiceFor(state,w).total-w.invoice.amountPaid),0));
-      let amount=money(pos(data.amount,'Payment amount'));
-      if(amount<=0||amount>totalDue)throw Error('Payment exceeds outstanding balance or rounds to zero');
-      const payment=amount;
-      for(const order of orders){
-        const due=Math.max(0,money(invoiceFor(state,order).total-order.invoice.amountPaid));
-        const applied=Math.min(due,amount);
-        amount=money(amount-applied);
-        order.invoice.amountPaid=money(order.invoice.amountPaid+applied);
-      }
-      if(payment===totalDue)for(const order of orders){
-        order.invoice.status='paid';order.invoice.paidAt=now();order.status='paid';
-      }
-      event(state,action,wo.id,`Payment confirmed: ${payment}`);result=wo.invoice;break;
+      const account=invoicePaymentAccount(state,data.workorderId);
+      if(state.helcimCheckouts?.some(item=>item.invoiceKey===account.key&&item.status==='open'))
+        throw Error('Check the open Helcim checkout before recording another payment.');
+      result=recordInvoicePayment(state,account,data.amount);
+      break;
     }
     case 'catalog.import': {
       const plan = planCatalogImport(state, data);

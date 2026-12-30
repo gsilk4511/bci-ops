@@ -626,17 +626,30 @@ export function openPreparedInvoice(id,{focusNumber=false}={}){
   handoff?'Office email is pending or unconfirmed. Check with the office before resending.':
   office.enabled?'Ready for the office.':'Office email isn’t configured. Download the PDFs to hand them off manually.';
  const discard='<button type="button" class="secondary" id="discardPreparedInvoice">Discard BCI Invoice</button>';
+ const issue=data.helcim?.customerEmail?.enabled?'<button type="button" class="secondary" id="issueBCIInvoice">Issue BCI Invoice</button>':'';
  modal('BCI invoice '+draft.reference,
   '<div class="notice">'+esc(message)+'</div><div class="actions">'+renderLink('invoice','View / print invoice PDF')+sendButton+'</div>'+
   '<h3>Work order attachments</h3><ul>'+draft.snapshot.orders.map(order=>'<li>'+renderLink(order.id,order.title+' · PDF')+'</li>').join('')+'</ul>'+
   f('number','QuickBooks invoice number',{required:true})+
-  '<p class="muted">Record the number only after creating the invoice in QuickBooks. It is then linked to every work order in this packet.</p>'+discard,
+  '<p class="muted">Record the number only after creating the invoice in QuickBooks. It is then linked to every work order in this packet.</p>'+issue+discard,
   values=>send('invoice.link',{id,number:values.number}),
-  '<p>This BCI invoice does not mark work billed. Record the QuickBooks number when the office has it.</p>');
+  issue?'<p>Issue this invoice under its BCI number for customer payment, or record the existing QuickBooks invoice number.</p>':
+   '<p>Record the QuickBooks number when the office has it.</p>');
  $('#actionForm button[type=submit]').textContent='Record QuickBooks Number';
  $('#discardPreparedInvoice').onclick=()=>{
   if(window.confirm('Discard this BCI invoice? The work orders stay unbilled. This will not undo an email or any QuickBooks work.'))
    send('invoice.discard',{id,confirmation:'DISCARD'}).then(()=>{$('#modal').hidden=true;}).catch(error=>show(error.message,true));
+ };
+ if(issue)$('#issueBCIInvoice').onclick=async event=>{
+  if(!window.confirm('Issue invoice '+draft.reference+' and mark these work orders billed?'))return;
+  const button=event.currentTarget;
+  button.disabled=true;
+  try{
+   await send('invoice.issue',{id});
+   $('#modal').hidden=true;
+   show('BCI invoice issued. Use Recorded invoices to email the client.');
+  }catch(error){show(error.message,true);}
+  finally{button.disabled=false;}
  };
  if(focusNumber)$('#f_number').focus();
  if(sendButton)$('#sendOfficePacket').onclick=()=>openInvoiceOfficeHandoff(id);

@@ -180,3 +180,110 @@ for(const provider of ['smtp','microsoft365'])test(provider+': HTTP handoff send
   assert.equal((await post('/api/invoice-office-email',{...resend,previousHandoff:newest.attemptId})).status,404);
  }finally{p.kill();await rm(dir,{recursive:true,force:true});}
 });
+
+for(const provider of ['smtp','microsoft365'])test(provider+': BCI invoices email a branded PDF and a reusable Helcim payment link', {timeout:20000},async()=>{
+ const {state,first,second,options}=setup();
+ const dir=await mkdtemp(join(tmpdir(),'bci-customer-invoice-'));
+ const file=join(dir,'state.json'),capture=join(dir,'outbox.jsonl'),paid=join(dir,'paid');
+ await writeFile(file,JSON.stringify(state));
+ const mock=`
+ import nodemailer from 'nodemailer';
+ import {appendFile,access} from 'node:fs/promises';
+ let invoice;
+ nodemailer.createTransport=()=>({sendMail:async email=>{
+  await appendFile(process.env.CAPTURE,JSON.stringify({to:email.to.address,subject:email.subject,html:email.html,
+   files:email.attachments.map(file=>[file.filename,file.contentType,file.cid||null,file.content.subarray(0,5).toString()])})+'\\n');
+  return {accepted:[email.to.address]};
+ }});
+ globalThis.fetch=async(url,options)=>{
+  const target=new URL(url);
+  if(target.origin==='https://login.microsoftonline.com')return Response.json({access_token:'test-only',expires_in:3600});
+  if(target.origin==='https://graph.microsoft.com'){
+   const email=JSON.parse(options.body).message;
+   await appendFile(process.env.CAPTURE,JSON.stringify({to:email.toRecipients[0].emailAddress.address,subject:email.subject,
+    html:email.body.content,type:email.body.contentType,files:email.attachments.map(file=>[
+     file.name,file.contentType,file.isInline?file.contentId:null,Buffer.from(file.contentBytes,'base64').subarray(0,5).toString()
+    ])})+'\\n');
+   return new Response(null,{status:202});
+  }
+  if(target.origin!=='https://api.helcim.com'||options.headers['api-token']!=='helcim-fixture')throw Error('Unexpected API request');
+  if(options.method==='POST'&&target.pathname==='/v2/invoices'){
+   if(invoice)throw Error('Duplicate invoice creation');
+   const data=JSON.parse(options.body);
+   invoice={invoiceId:212,invoiceNumber:data.invoiceNumber,amount:data.lineItems[0].price,token:'helcimfixture',currency:'USD',status:'DUE'};
+   return Response.json(invoice);
+  }
+  if(target.pathname==='/v2/invoices')return Response.json(invoice?[invoice]:[]);
+  if(target.pathname!=='/v2/invoices/212')throw Error('Unexpected path');
+  try{await access(process.env.PAID);invoice.status='PAID';}catch{}
+  return Response.json(invoice);
+ };
+ await import('./Server/server.js');`;
+ const proc=spawn(process.execPath,['--input-type=module','-e',mock],{cwd:root,env:{
+  PATH:process.env.PATH,APP_AUTH_MODE:'local',HOST:'127.0.0.1',PORT:'0',DB_PROVIDER:'json',DATA_FILE:file,
+  CAPTURE:capture,PAID:paid,BCI_HELCIM_API_TOKEN:'helcim-fixture',BCI_HELCIM_INVOICE_ORIGIN:'https://bci-fixture.myhelcim.com',
+  BCI_WORK_ORDER_EMAIL_ENABLED:'YES',BCI_WORK_ORDER_SMTP_HOST:'smtp.example.invalid',BCI_WORK_ORDER_SMTP_PORT:'587',
+  BCI_WORK_ORDER_SMTP_USER:'test',BCI_WORK_ORDER_SMTP_PASSWORD:'fixture',BCI_WORK_ORDER_EMAIL_FROM:'billing@example.invalid',
+  BCI_WORK_ORDER_EMAIL_PROVIDER:provider,BCI_WORK_ORDER_GRAPH_TENANT_ID:'11111111-1111-1111-1111-111111111111',
+  BCI_WORK_ORDER_GRAPH_CLIENT_ID:'22222222-2222-2222-2222-222222222222',BCI_WORK_ORDER_GRAPH_CLIENT_SECRET:'fixture'
+ }});
+ let log='';
+ proc.stdout.on('data',output=>log+=output);
+ proc.stderr.on('data',output=>log+=output);
+ try{
+  for(let i=0;i<120&&!/127\.0\.0\.1:\d+/.test(log)&&proc.exitCode===null;i++)await sleep(30);
+  const host=log.match(/127\.0\.0\.1:\d+/)?.[0];
+  assert.ok(host,log);
+  const origin='http://'+host;
+  const post=(path,data)=>fetch(origin+path,{method:'POST',headers:{'content-type':'application/json',origin},body:JSON.stringify(data)});
+  const action=(name,data)=>post('/api/action',{action:name,data});
+  const getState=()=>fetch(origin+'/api/state').then(response=>response.json());
+  const draftResponse=await action('invoice.prepare',options);
+  assert.equal(draftResponse.status,200,await draftResponse.clone().text());
+  const draft=(await draftResponse.json()).result;
+  const issued=await action('invoice.issue',{id:draft.id});
+  assert.equal(issued.status,200,await issued.clone().text());
+  const ready=await getState();
+  assert.equal(ready.helcim.customerEmail.enabled,true);
+  assert.equal(ready.workorders.find(row=>row.id===first.id).invoice.number,draft.reference);
+  const amount=ready.helcim.invoices[first.id].due;
+  assert.equal(amount,285);
+  const data={workorderId:first.id,amount,to:'billing@client.example',confirmation:'SEND'};
+  const send=values=>post('/api/helcim/email-invoice',values);
+  const submitted=await send(data);
+  assert.equal(submitted.status,200,await submitted.clone().text());
+  assert.equal((await send(data)).status,400);
+  const pending=await getState();
+  const checkout=pending.helcim.invoices[first.id];
+  assert.equal(checkout.email.status,'accepted');
+  assert.equal(pending.helcimCheckouts,undefined);
+  const resent=await send({...data,workorderId:second.id,previous:checkout.email.id});
+  assert.equal(resent.status,200,await resent.clone().text());
+  assert.equal((await action('invoice.pay',{workorderId:second.id,amount})).status,400);
+  const emails=(await readFile(capture,'utf8')).trim().split('\n').map(JSON.parse);
+  assert.equal(emails.length,2);
+  assert.equal(emails[0].to,data.to);
+  assert.equal(emails[0].subject,'BCI Elite invoice '+draft.reference);
+  if(provider==='microsoft365')assert.equal(emails[0].type,'HTML');
+  assert.deepEqual(emails[0].files,[
+   [draft.reference+'-Invoice.pdf','application/pdf',null,'%PDF-'],
+   ['bci-elite-logo.png','image/png','bci-elite-logo','\uFFFDPNG\r']
+  ]);
+  assert.match(emails[0].html,/src="cid:bci-elite-logo"/);
+  assert.match(emails[0].html,/Balance due/);
+  assert.ok(emails[0].html.includes('$285.00'));
+  assert.match(emails[0].html,/href="https:\/\/bci-fixture\.myhelcim\.com\/order\/\?token=helcimfixture"[^>]*>Pay Invoice/);
+  assert.equal(emails[0].html,emails[1].html);
+  assert.equal((await post('/api/helcim/check',data).then(response=>response.json())).status,'open');
+  await writeFile(paid,'');
+  const results=await Promise.all([first,second].map(order=>post('/api/helcim/check',{workorderId:order.id})));
+  for(const result of results)assert.equal((await result.json()).status,'paid');
+  const final=await getState();
+  assert.equal(final.workorders.find(row=>row.id===first.id).invoice.amountPaid,95);
+  assert.equal(final.workorders.find(row=>row.id===second.id).invoice.amountPaid,190);
+  assert.equal(final.helcim.invoices[first.id].status,'paid');
+ }finally{
+  if(proc.exitCode===null){proc.kill();await new Promise(resolve=>proc.once('close',resolve));}
+  await rm(dir,{recursive:true,force:true});
+ }
+});
